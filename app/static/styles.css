@@ -24,7 +24,7 @@ body.battle-body {
 body.battle-body .site-header { display: none; }
 body.battle-body main.container {
   max-width: 1280px;
-  padding: 16px 24px 40px;
+  padding: 12px 20px 32px;
 }
 a { color: #0f766e; text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -418,7 +418,7 @@ pre {
 }
 .battle-shell {
   display: grid;
-  gap: 18px;
+  gap: 14px;
 }
 .battle-shell__title,
 .battle-wire-card {
@@ -428,27 +428,27 @@ pre {
 }
 .battle-shell__title {
   margin: 0;
-  padding: 14px 18px;
+  padding: 12px 16px;
   text-align: center;
-  font-size: 32px;
+  font-size: 28px;
   font-weight: 700;
   line-height: 1.15;
 }
 .battle-toolbar {
   display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: 146px minmax(0, 1fr);
+  gap: 16px;
   align-items: center;
 }
 .battle-toolbar__label {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 500;
   color: #202020;
 }
 .battle-toolbar__controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 124px;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) 108px;
+  gap: 16px;
   align-items: center;
 }
 .battle-toolbar__field {
@@ -456,13 +456,13 @@ pre {
 }
 .battle-toolbar__input {
   width: 100%;
-  height: 64px;
-  padding: 0 20px;
+  height: 54px;
+  padding: 0 16px;
   border: 3px solid #202020;
   border-radius: 0;
   background: #ffffff;
   color: #202020;
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 500;
   text-align: center;
 }
@@ -480,9 +480,9 @@ pre {
   font-weight: 700;
 }
 .battle-clear-button {
-  height: 64px;
+  height: 54px;
   padding: 0 12px;
-  font-size: 24px;
+  font-size: 20px;
 }
 .battle-clear-button:disabled {
   opacity: 0.45;
@@ -518,10 +518,10 @@ pre {
 }
 .battle-stack {
   display: grid;
-  gap: 18px;
+  gap: 14px;
 }
 .battle-empty {
-  padding: 24px;
+  padding: 20px;
   color: #52525b;
 }
 .battle-empty h2,
@@ -532,61 +532,61 @@ pre {
   margin-top: 8px;
 }
 .battle-sheet {
-  padding: 18px 18px 20px;
+  padding: 14px 14px 16px;
 }
 .battle-sheet--loading,
 .battle-sheet--error {
-  padding: 24px;
+  padding: 20px;
 }
 .battle-sheet--flash {
   box-shadow: 0 0 0 4px rgba(255, 242, 168, 0.95);
 }
 .battle-sheet__layout {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 22px;
   align-items: start;
 }
 .battle-sheet__pokemon {
-  padding-top: 8px;
+  padding-top: 4px;
 }
 .battle-sheet__name {
   margin: 0;
-  font-size: 36px;
+  font-size: 30px;
   line-height: 1.08;
   font-weight: 800;
   color: #111111;
 }
 .battle-sheet__types {
-  margin: 22px 0 0;
+  margin: 16px 0 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
 }
 .battle-sheet__type-icon {
-  width: 100px;
-  height: 32px;
+  width: 88px;
+  height: 28px;
   object-fit: contain;
   display: block;
 }
 .battle-sheet__type-fallback {
-  font-size: 18px;
+  font-size: 16px;
   color: #202020;
 }
 .battle-sheet__weakness-list {
   list-style: none;
-  margin: 24px 0 0;
+  margin: 18px 0 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 .battle-sheet__weakness-line {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 8px;
   align-items: start;
-  font-size: 17px;
+  font-size: 15px;
   color: #202020;
 }
 .battle-sheet__weakness-multiplier {
@@ -595,13 +595,13 @@ pre {
 .battle-sheet__weakness-types {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   min-width: 0;
 }
 .battle-sheet__weakness-icon {
-  width: 100px;
-  height: 32px;
+  width: 88px;
+  height: 28px;
   object-fit: contain;
   display: block;
 }
@@ -610,19 +610,19 @@ pre {
 }
 .battle-sheet__content {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 .battle-sheet__button-row {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 .battle-sheet__button-row--end {
   justify-content: flex-end;
 }
 .battle-sheet__button {
-  padding: 8px 16px;
-  font-size: 18px;
+  padding: 6px 14px;
+  font-size: 16px;
 }
 .battle-sheet__button:not(.battle-sheet__button--accent) {
   background: #ffffff;
@@ -634,8 +634,8 @@ pre {
   padding: 4px 0 0;
 }
 .battle-build + .battle-build {
-  margin-top: 28px;
-  padding-top: 28px;
+  margin-top: 22px;
+  padding-top: 22px;
   border-top: 1px solid #d4d4d8;
 }
 .battle-build__heading {
@@ -644,17 +644,17 @@ pre {
 .battle-build__heading-main {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   align-items: baseline;
 }
 .battle-build__index {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   color: #202020;
 }
 .battle-build__title,
 .battle-build__source {
-  font-size: 14px;
+  font-size: 13px;
   color: #52525b;
 }
 .battle-build__source {
@@ -663,9 +663,9 @@ pre {
 .battle-build__summary-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 24px;
-  margin-top: 14px;
-  font-size: 18px;
+  gap: 16px;
+  margin-top: 10px;
+  font-size: 16px;
   color: #202020;
 }
 .battle-build__ability {
@@ -674,9 +674,9 @@ pre {
   text-underline-offset: 4px;
 }
 .battle-build__stats {
-  margin: 12px 0 0;
+  margin: 10px 0 0;
   text-align: center;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.45;
   color: #111111;
@@ -690,22 +690,22 @@ pre {
 .battle-move-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 26px;
-  margin-top: 18px;
+  gap: 10px 18px;
+  margin-top: 14px;
 }
 .battle-move {
   position: relative;
   display: grid;
-  grid-template-columns: 100px 100px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 88px 52px minmax(0, 1fr);
+  gap: 10px;
   align-items: center;
   min-width: 0;
-  font-size: 17px;
+  font-size: 15px;
   color: #202020;
 }
 .battle-move__type {
-  width: 100px;
-  height: 32px;
+  width: 88px;
+  height: 28px;
   object-fit: contain;
   display: block;
 }
@@ -713,8 +713,8 @@ pre {
   background: transparent;
 }
 .battle-move__category {
-  width: 100px;
-  height: 32px;
+  width: 52px;
+  height: 28px;
   object-fit: contain;
   object-position: left center;
   display: block;
@@ -733,7 +733,7 @@ pre {
   color: #52525b;
 }
 .battle-sheet__loading {
-  font-size: 18px;
+  font-size: 16px;
 }
 .battle-sheet__error-row {
   display: flex;
@@ -742,7 +742,7 @@ pre {
   align-items: center;
 }
 .battle-sheet__error-title {
-  font-size: 28px;
+  font-size: 24px;
   line-height: 1.1;
 }
 .battle-build__ability[data-tooltip],
@@ -808,7 +808,7 @@ pre {
   .battle-toolbar__meta-row,
   .battle-sheet__error-row { display: block; }
   .battle-sheet__button-row--end { justify-content: flex-start; margin-top: 12px; }
-  .battle-sheet__name { font-size: 32px; }
+  .battle-sheet__name { font-size: 28px; }
   .battle-build__heading,
   .battle-build__heading-main,
   .battle-build__summary-row { display: block; }
@@ -817,7 +817,7 @@ pre {
   .battle-build__summary-row span + span { display: block; margin-top: 6px; }
   .battle-build__stats,
   .battle-build__ev { text-align: left; }
-  .battle-move { grid-template-columns: 100px 100px minmax(0, 1fr); }
+  .battle-move { grid-template-columns: 88px 52px minmax(0, 1fr); }
   .grid.two,
   .grid.three,
   .stats-grid,
@@ -840,26 +840,26 @@ pre {
     padding: 12px 12px 28px;
   }
   .battle-shell__title {
-    font-size: 26px;
+    font-size: 24px;
   }
   .battle-toolbar__label {
-    font-size: 18px;
+    font-size: 16px;
   }
   .battle-toolbar__input,
   .battle-clear-button {
-    height: 56px;
-    font-size: 20px;
+    height: 50px;
+    font-size: 18px;
   }
   .battle-sheet {
-    padding: 14px 14px 18px;
+    padding: 12px 12px 14px;
   }
   .battle-sheet__name {
-    font-size: 28px;
+    font-size: 24px;
   }
   .battle-sheet__types,
   .battle-sheet__weakness-line,
   .battle-build__summary-row,
   .battle-move {
-    font-size: 16px;
+    font-size: 14px;
   }
 }

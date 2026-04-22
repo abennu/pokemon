@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 .cache/
 data/*.db
+.gstack-codex/
+.gstack-codex/
