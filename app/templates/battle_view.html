@@ -90,6 +90,41 @@
     return ` data-tooltip="${escaped}" title="${escaped}" tabindex="0"`;
   };
 
+  const formatBattleStatsHtml = (value) => {
+    const text = String(value ?? "").trim();
+    if (!text) {
+      return "";
+    }
+    const labelMap = new Map([
+      ["HP", "H"],
+      ["こうげき", "A"],
+      ["ぼうぎょ", "B"],
+      ["とくこう", "C"],
+      ["とくぼう", "D"],
+      ["すばやさ", "S"],
+    ]);
+    const parts = text
+      .split("/")
+      .map((part) => String(part ?? "").trim())
+      .filter(Boolean)
+      .map((part) => {
+        for (const [label, shortLabel] of labelMap.entries()) {
+          if (part.startsWith(label)) {
+            const rest = part.slice(label.length).trim();
+            return `${shortLabel} ${rest}`.trim();
+          }
+        }
+        return part;
+      });
+    if (!parts.length) {
+      return "";
+    }
+    const lines = [parts.slice(0, 3), parts.slice(3, 6)].filter((row) => row.length);
+    return lines
+      .map((row) => `<span class="battle-build__stats-line">${escapeHtml(row.join(" / "))}</span>`)
+      .join("");
+  };
+
   function loadBoardEntries() {
     try {
       const raw = window.localStorage.getItem(storageKey);
@@ -335,7 +370,7 @@
       : '<span class="battle-build__ability">特性不明</span>';
     const statPointsText = String(build?.stat_points_text ?? build?.stats_text ?? "").trim();
     const statsLine = statPointsText
-      ? `<p class="battle-build__stats">${escapeHtml(statPointsText)}</p>`
+      ? `<p class="battle-build__stats">${formatBattleStatsHtml(statPointsText)}</p>`
       : "";
 
     return `

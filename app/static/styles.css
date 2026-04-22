@@ -532,7 +532,8 @@ pre {
   margin-top: 8px;
 }
 .battle-sheet {
-  padding: 14px 14px 16px;
+  position: relative;
+  padding: 10px 12px 12px;
 }
 .battle-sheet--loading,
 .battle-sheet--error {
@@ -543,50 +544,50 @@ pre {
 }
 .battle-sheet__layout {
   display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
-  gap: 22px;
+  grid-template-columns: 136px minmax(0, 1fr);
+  gap: 12px;
   align-items: start;
 }
 .battle-sheet__pokemon {
-  padding-top: 4px;
+  padding-top: 0;
 }
 .battle-sheet__name {
   margin: 0;
-  font-size: 30px;
+  font-size: 20px;
   line-height: 1.08;
   font-weight: 800;
   color: #111111;
 }
 .battle-sheet__types {
-  margin: 16px 0 0;
+  margin: 10px 0 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
 }
 .battle-sheet__type-icon {
-  width: 88px;
-  height: 28px;
+  width: 72px;
+  height: 24px;
   object-fit: contain;
   display: block;
 }
 .battle-sheet__type-fallback {
-  font-size: 16px;
+  font-size: 14px;
   color: #202020;
 }
 .battle-sheet__weakness-list {
   list-style: none;
-  margin: 18px 0 0;
+  margin: 10px 0 0;
   padding: 0;
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .battle-sheet__weakness-line {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 6px;
   align-items: start;
-  font-size: 15px;
+  font-size: 13px;
   color: #202020;
 }
 .battle-sheet__weakness-multiplier {
@@ -595,13 +596,13 @@ pre {
 .battle-sheet__weakness-types {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
   min-width: 0;
 }
 .battle-sheet__weakness-icon {
-  width: 88px;
-  height: 28px;
+  width: 72px;
+  height: 24px;
   object-fit: contain;
   display: block;
 }
@@ -610,33 +611,40 @@ pre {
 }
 .battle-sheet__content {
   display: grid;
-  gap: 10px;
+  gap: 0;
   min-width: 0;
+  padding-right: 60px;
 }
 .battle-sheet__button-row {
   display: flex;
   gap: 8px;
 }
 .battle-sheet__button-row--end {
+  position: absolute;
+  top: 10px;
+  right: 12px;
   justify-content: flex-end;
 }
 .battle-sheet__button {
-  padding: 6px 14px;
-  font-size: 16px;
+  padding: 5px 11px;
+  font-size: 14px;
 }
 .battle-sheet__button:not(.battle-sheet__button--accent) {
   background: #ffffff;
 }
 .battle-sheet__build-list {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
 }
 .battle-build {
-  padding: 4px 0 0;
+  padding: 0;
 }
 .battle-build + .battle-build {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #d4d4d8;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 .battle-build__heading {
   display: block;
@@ -648,7 +656,7 @@ pre {
   align-items: baseline;
 }
 .battle-build__index {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: #202020;
 }
@@ -663,9 +671,9 @@ pre {
 .battle-build__summary-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 6px;
-  font-size: 14px;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 13px;
   line-height: 1.2;
   color: #202020;
 }
@@ -675,12 +683,15 @@ pre {
   text-underline-offset: 4px;
 }
 .battle-build__stats {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
   text-align: left;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 400;
-  line-height: 1.18;
+  line-height: 1.2;
   color: #111111;
+}
+.battle-build__stats-line {
+  display: block;
 }
 .battle-build__ev {
   margin: 8px 0 0;
@@ -690,23 +701,23 @@ pre {
 }
 .battle-move-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 16px;
-  margin-top: 10px;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  margin-top: 8px;
 }
 .battle-move {
   position: relative;
   display: grid;
-  grid-template-columns: 88px 26px minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: 72px 26px minmax(0, 1fr);
+  gap: 6px;
   align-items: center;
   min-width: 0;
-  font-size: 15px;
+  font-size: 12px;
   color: #202020;
 }
 .battle-move__type {
-  width: 88px;
-  height: 28px;
+  width: 72px;
+  height: 24px;
   object-fit: contain;
   display: block;
 }
@@ -808,8 +819,24 @@ pre {
   .battle-toolbar__status { text-align: left; }
   .battle-toolbar__meta-row,
   .battle-sheet__error-row { display: block; }
-  .battle-sheet__button-row--end { justify-content: flex-start; margin-top: 12px; }
-  .battle-sheet__name { font-size: 28px; }
+  .battle-sheet__content { padding-right: 0; }
+  .battle-sheet__build-list {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .battle-sheet__button-row--end {
+    position: static;
+    top: auto;
+    right: auto;
+    justify-content: flex-start;
+    margin-top: 12px;
+  }
+  .battle-sheet__name { font-size: 22px; }
+  .battle-build + .battle-build {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #d4d4d8;
+  }
   .battle-build__heading,
   .battle-build__heading-main,
   .battle-build__summary-row { display: block; }
@@ -818,7 +845,7 @@ pre {
   .battle-build__summary-row span + span { display: block; margin-top: 6px; }
   .battle-build__stats,
   .battle-build__ev { text-align: left; }
-  .battle-move { grid-template-columns: 88px 26px minmax(0, 1fr); }
+  .battle-move { grid-template-columns: 72px 26px minmax(0, 1fr); }
   .grid.two,
   .grid.three,
   .stats-grid,
@@ -855,7 +882,7 @@ pre {
     padding: 12px 12px 14px;
   }
   .battle-sheet__name {
-    font-size: 24px;
+    font-size: 20px;
   }
   .battle-sheet__types,
   .battle-sheet__weakness-line,
