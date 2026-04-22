@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <div class="title-row">
+    <div>
+      <h1>{{ team.name }}</h1>
+      <p class="muted">{{ team.source_folder }}</p>
+    </div>
+    <a class="badge link-badge" href="{{ workspace_asset_url(team.readme_source_path) }}" target="_blank" rel="noopener noreferrer">元README</a>
+  </div>
+  <div class="stats-grid dashboard-stats compact-top-gap">
+    <div><strong>{{ team.member_count }}</strong><span>登録メンバー</span></div>
+    <div><strong>{{ team.battle_review_count }}</strong><span>レビュー</span></div>
+    <div><strong>{{ team.note_count }}</strong><span>メモ</span></div>
+  </div>
+  {% if team.summary_text %}
+    <div class="subsection">
+      <h2>構築全体の整理</h2>
+      <div class="preformatted">{{ render_preformatted_markdown(team.summary_text) }}</div>
+    </div>
+  {% endif %}
+  {% if team.change_notes_text %}
+    <div class="subsection">
+      <h2>前構築からの変化</h2>
+      <div class="preformatted">{{ render_preformatted_markdown(team.change_notes_text) }}</div>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>メンバー</h2>
+  <div class="member-grid">
+    {% for member in members %}
+    <article class="sub-card member-card">
+      {% if member.image_path %}
+        <img class="member-card__image" src="{{ workspace_asset_url(member.image_path) }}" alt="{{ member.pokemon_name_raw }}">
+      {% endif %}
+      <div class="title-row">
+        <h3>
+          <a href="{{ url_for('pokemon_detail', identifier=member.pokemon_form_id or member.pokemon_name_raw) }}">
+            {{ member.pokemon_name_raw }}
+          </a>
+        </h3>
+        <span class="badge">No.{{ member.slot_no }}</span>
+      </div>
+      <div class="member-meta">
+        {% if member.held_item_text %}<span><strong>持ち物</strong> {{ member.held_item_text }}</span>{% endif %}
+        {% if member.nature_text %}<span><strong>性格</strong> {{ member.nature_text }}</span>{% endif %}
+        {% if member.ability_text %}<span><strong>特性</strong> {{ member.ability_text }}</span>{% endif %}
+      </div>
+      {% if member.display_stats_text %}
+        <div class="muted compact-text">{{ member.display_stats_text }}</div>
+      {% endif %}
+      {% if member.right_value_text %}
+        <div class="muted compact-text">右端表示値: {{ member.right_value_text }}</div>
+      {% endif %}
+      {% if member.moves %}
+        <div class="pill-list top-gap-tight">
+          {% for move in member.moves %}
+            <span class="pill">{{ display_name(move.name_ja or move.name_en or move.move_name_raw) }}</span>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% if member.notes_text %}
+        <div class="top-gap-tight preformatted compact-text">{{ render_preformatted_markdown(member.notes_text) }}</div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="grid two">
+  {% if team.selection_notes_text %}
+  <section class="card">
+    <h2>選出パターン</h2>
+    <div class="preformatted">{{ render_preformatted_markdown(team.selection_notes_text) }}</div>
+  </section>
+  {% endif %}
+  {% if team.weakness_notes_text %}
+  <section class="card">
+    <h2>構築全体の弱点</h2>
+    <div class="preformatted">{{ render_preformatted_markdown(team.weakness_notes_text) }}</div>
+  </section>
+  {% endif %}
+</div>
+
+<div class="grid two">
+  {% if recurring_issues %}
+  <section class="card">
+    <h2>再発しやすい失敗</h2>
+    <div class="insight-list">
+      {% for item in recurring_issues %}
+      <article class="insight-item">
+        <h3>{{ render_inline_markdown(item.title) }}</h3>
+        <p>{{ render_inline_markdown(item.body) }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+  {% if improvement_notes %}
+  <section class="card">
+    <h2>改善メモ</h2>
+    <div class="insight-list">
+      {% for item in improvement_notes %}
+      <article class="insight-item">
+        <h3>{{ render_inline_markdown(item.title) }}</h3>
+        <p>{{ render_inline_markdown(item.body) }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+
+{% if team.synergy_notes_text %}
+<section class="card">
+  <h2>相性補完</h2>
+  <div class="preformatted">{{ render_preformatted_markdown(team.synergy_notes_text) }}</div>
+</section>
+{% endif %}
+
+{% if team.gameplay_notes_text %}
+<section class="card">
+  <h2>基本的な立ち回り</h2>
+  <div class="preformatted">{{ render_preformatted_markdown(team.gameplay_notes_text) }}</div>
+</section>
+{% endif %}
+
+{% if note_documents %}
+<section class="card">
+  <h2>メモと累積課題</h2>
+  <div class="document-list">
+    {% for document in note_documents %}
+    <article class="sub-card">
+      <div class="title-row">
+        <div>
+          <h3><a href="{{ url_for('team_document_detail', team_slug=team.slug, document_slug=document.slug) }}">{{ document.title }}</a></h3>
+          <p class="muted">{{ document_type_label(document.document_type) }}</p>
+        </div>
+        {% if document.opponent_label %}<span class="badge">{{ document.opponent_label }}</span>{% endif %}
+      </div>
+      {% if document.summary_text %}
+        <p>{{ render_inline_markdown(document.summary_text) }}</p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>バトルレビュー</h2>
+  {% if battle_reviews %}
+    <div class="document-list">
+      {% for document in battle_reviews %}
+      <article class="sub-card">
+        <div class="title-row">
+          <div>
+            <h3><a href="{{ url_for('team_document_detail', team_slug=team.slug, document_slug=document.slug) }}">{{ document.title }}</a></h3>
+            <p class="muted">
+              {% if document.battle_at %}{{ document.battle_at }}{% endif %}
+              {% if document.battle_duration_text %} / {{ document.battle_duration_text }}{% endif %}
+            </p>
+          </div>
+          <span class="badge">{{ document_type_label(document.document_type) }}</span>
+        </div>
+        {% if document.summary_text %}
+          <p>{{ render_inline_markdown(document.summary_text) }}</p>
+        {% endif %}
+        {% if document.assets %}
+          <div class="pill-list">
+            {% for asset in document.assets %}
+              <a class="pill" href="{{ workspace_asset_url(asset.asset_path) }}" target="_blank" rel="noopener noreferrer">{{ asset.label or asset.asset_type }}</a>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>レビューはまだありません。</p>
+  {% endif %}
+</section>
+{% endblock %}

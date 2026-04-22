@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-label="物理">
+  <circle cx="12" cy="12" r="10" fill="#fee2e2" stroke="#ef4444" stroke-width="1.5"/>
+  <path d="M7 16L15.8 7.2l1 1L8 17z" fill="#991b1b"/>
+  <path d="M14.8 6.8l2.4-2.3 2.1 2.1-2.3 2.4z" fill="#7f1d1d"/>
+</svg>

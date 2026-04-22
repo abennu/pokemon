@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block content %}
+{% set article = payload.article %}
+<section class="card">
+  <div class="title-row">
+    <div>
+      <h1>{{ article.name_ja or article.pokemon_name_raw }} のローカルガイド</h1>
+      <p class="muted">保存元: {{ source_label(article.source_url) }} / 最終取得: {{ payload.raw_document.fetched_at }}</p>
+    </div>
+    <a class="badge link-badge" href="{{ url_for('pokemon_detail', identifier=article.pokemon_form_id or article.pokemon_name_raw) }}">ポケモン詳細へ</a>
+  </div>
+  {% if article.summary_text %}
+    <p>{{ article.summary_text }}</p>
+  {% endif %}
+  <p class="muted"><a href="{{ article.source_url }}" target="_blank" rel="noopener noreferrer">外部原文を開く</a></p>
+</section>
+
+{% if payload.builds %}
+<section class="card">
+  <h2>保存済みビルド</h2>
+  <div class="build-list">
+    {% for build in payload.builds %}
+    <article class="build-row">
+      <div class="build-head">
+        <h3>{{ build.build_name }}</h3>
+        {% if build.stat_points_text or build.stats_text %}<span class="build-stats-line">実数値: {{ build.stat_points_text or build.stats_text }}</span>{% endif %}
+      </div>
+      {% if build.description_text %}<p class="build-description">{{ build.description_text }}</p>{% endif %}
+      <div class="build-meta-line">
+        {% if build.nature_text %}<span class="build-kv"><strong>性格</strong><span>{{ build.nature_text }}</span></span>{% endif %}
+        {% if build.ability_text %}<span class="build-kv"><strong>特性</strong><span>{{ build.ability_text }}</span></span>{% endif %}
+        {% if build.held_item_text %}<span class="build-kv"><strong>持ち物</strong><span>{{ build.held_item_text }}</span></span>{% endif %}
+      </div>
+      {% if build.moves %}
+      <div class="build-meta-line">
+        <span class="build-kv compact"><strong>技</strong></span>
+        <div class="pill-list">
+          {% for move in build.moves %}
+            <span class="pill">{{ display_name(move.name_ja or move.name_en or move.move_name_raw) }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if payload.sections %}
+<section class="card">
+  <h2>本文抜粋</h2>
+  {% for section in payload.sections %}
+    <article class="sub-card">
+      <h3>{{ section.title }}</h3>
+      {% for item in section["items"] %}
+        {% if item.kind == "subheading" %}
+          <h4>{{ item.text }}</h4>
+        {% elif item.kind == "paragraph" %}
+          <p>{{ item.text }}</p>
+        {% endif %}
+      {% endfor %}
+    </article>
+  {% endfor %}
+</section>
+{% else %}
+<section class="card">
+  <h2>本文抜粋</h2>
+  <p>ローカル保存済み HTML はありますが、表示用の本文抽出に失敗しました。</p>
+</section>
+{% endif %}
+{% endblock %}

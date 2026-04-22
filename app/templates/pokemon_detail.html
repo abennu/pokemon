@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block content %}
+{% set p = payload.pokemon %}
+<section class="card">
+  <div class="title-row">
+    <div>
+      <h1>{{ p.name_ja }}</h1>
+      <p class="muted">全国図鑑 #{{ p.national_dex_no or '?' }}</p>
+      <div class="type-badge-row top-gap-tight">
+        <span class="type-badge type-badge--large">
+          <img class="type-badge__icon" src="{{ url_for('static', path='/type-icons/' ~ p.type1 ~ '.png') }}" alt="{{ p.type1_ja }}" title="{{ p.type1_ja }}">
+        </span>
+        {% if p.type2_ja %}
+        <span class="type-badge type-badge--large">
+          <img class="type-badge__icon" src="{{ url_for('static', path='/type-icons/' ~ p.type2 ~ '.png') }}" alt="{{ p.type2_ja }}" title="{{ p.type2_ja }}">
+        </span>
+        {% endif %}
+      </div>
+    </div>
+    {% if p.is_mega %}<span class="badge">メガ</span>{% endif %}
+  </div>
+
+  <div class="stats-grid six">
+    <div><strong>{{ p.base_hp or '-' }}</strong><span>HP</span></div>
+    <div><strong>{{ p.base_atk or '-' }}</strong><span>こうげき</span></div>
+    <div><strong>{{ p.base_def or '-' }}</strong><span>ぼうぎょ</span></div>
+    <div><strong>{{ p.base_spa or '-' }}</strong><span>とくこう</span></div>
+    <div><strong>{{ p.base_spd or '-' }}</strong><span>とくぼう</span></div>
+    <div><strong>{{ p.base_spe or '-' }}</strong><span>すばやさ</span></div>
+  </div>
+
+  {% if payload.aliases %}
+  <div class="subsection">
+    <h2>別名</h2>
+    <div class="pill-list">
+      {% for row in payload.aliases %}
+        <span class="pill">{{ row.alias_text }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+<div class="grid two">
+  <section class="card">
+    <h2>弱点</h2>
+    {% if payload.weakness_groups %}
+      <div class="type-multiplier-list">
+        {% for group in payload.weakness_groups %}
+        <div class="type-multiplier-row">
+          <div class="type-multiplier-label">{{ group.multiplier }}x</div>
+          <div class="type-badge-row">
+            {% for row in group.rows %}
+            <span class="type-badge">
+              <img class="type-badge__icon" src="{{ url_for('static', path='/type-icons/' ~ row.attacking_type ~ '.png') }}" alt="{{ row.attacking_type_ja }}" title="{{ row.attacking_type_ja }}">
+            </span>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p>弱点データなし</p>
+    {% endif %}
+
+    <h2>耐性・無効</h2>
+    {% if payload.resistance_groups %}
+      <div class="type-multiplier-list">
+        {% for group in payload.resistance_groups %}
+        <div class="type-multiplier-row">
+          <div class="type-multiplier-label">{{ group.multiplier }}x</div>
+          <div class="type-badge-row">
+            {% for row in group.rows %}
+            <span class="type-badge">
+              <img class="type-badge__icon" src="{{ url_for('static', path='/type-icons/' ~ row.attacking_type ~ '.png') }}" alt="{{ row.attacking_type_ja }}" title="{{ row.attacking_type_ja }}">
+            </span>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p>耐性データなし</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>特性</h2>
+    {% if payload.abilities %}
+      <ul class="compact-list">
+        {% for row in payload.abilities %}
+        <li>
+          <strong>{{ row.name_ja or row.name_en }}</strong>
+          <small>{{ slot_label(row.slot) }}</small>
+          {% if row.short_effect %}<div class="muted">{{ row.short_effect }}</div>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>特性データなし</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if payload.meta["has_any"] %}
+<section class="card">
+  <div class="title-row">
+    <h2>最新メタ</h2>
+    {% if payload.meta["snapshot"] %}
+      <span class="muted">形式={{ payload.meta["snapshot"].source_format_code }} / {{ payload.meta["snapshot"].observed_at }}</span>
+    {% endif %}
+  </div>
+  {% if payload.meta["usage"] %}
+    <p class="muted">採用率: {{ payload.meta["usage"].usage_pct }}% · 順位: {{ payload.meta["usage"].rank or '-' }}</p>
+  {% endif %}
+  <div class="grid three">
+    <div>
+      <h3>技</h3>
+      {% if payload.meta["moves"] %}
+      <ul class="compact-list">
+        {% for row in payload.meta["moves"] %}
+          <li><strong>{{ row.name_ja or row.name_en }}</strong> <span>{{ row.usage_pct }}%</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>なし</p>{% endif %}
+    </div>
+    <div>
+      <h3>持ち物</h3>
+      {% if payload.meta["items"] %}
+      <ul class="compact-list">
+        {% for row in payload.meta["items"] %}
+          <li><strong>{{ row.name_ja or row.name_en }}</strong> <span>{{ row.usage_pct }}%</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>なし</p>{% endif %}
+    </div>
+    <div>
+      <h3>特性採用率</h3>
+      {% if payload.meta["abilities"] %}
+      <ul class="compact-list">
+        {% for row in payload.meta["abilities"] %}
+          <li><strong>{{ row.name_ja or row.name_en }}</strong> <span>{{ row.usage_pct }}%</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>なし</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="grid two top-gap">
+    <div>
+      <h3>性格・配分</h3>
+      {% if payload.meta["spreads"] %}
+      <ul class="compact-list">
+        {% for row in payload.meta["spreads"] %}
+          <li><strong>{{ row.nature_text or '-' }}</strong> <div>{{ row.stat_points_text or row.ev_spread_text }}</div> <span>{{ row.usage_pct or '-' }}%</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>なし</p>{% endif %}
+    </div>
+    <div>
+      <h3>並び・対策</h3>
+      <h4>味方候補</h4>
+      {% if payload.meta["teammates"] %}
+      <ul class="compact-list">
+        {% for row in payload.meta["teammates"] %}
+          <li><strong>{{ row.name_ja or row.name_en }}</strong> <span>{{ row.usage_pct or '-' }}%</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>なし</p>{% endif %}
+      <h4>対策候補</h4>
+      {% if payload.meta["counters"] %}
+      <ul class="compact-list">
+        {% for row in payload.meta["counters"] %}
+          <li><strong>{{ row.name_ja or row.name_en }}</strong> <span>{{ row.score or '-' }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>なし</p>{% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>育成論 / ガイド</h2>
+  {% if payload.guides %}
+    {% for article in payload.guides %}
+      <article class="sub-card">
+        <div class="title-row">
+          <h3><a href="{{ url_for('guide_detail', guide_article_id=article.guide_article_id) }}">{{ guide_display_title(article) }}</a></h3>
+          {% if article.updated_at %}<span class="muted">{{ article.updated_at }}</span>{% endif %}
+        </div>
+        <p class="muted">ローカル保存済みガイドです。{% if article.source_url %}<a href="{{ article.source_url }}" target="_blank" rel="noopener noreferrer">{{ source_label(article.source_url) }} 原文</a>{% endif %}</p>
+        {% if article.build_count and article.build_count > 1 %}<p class="muted">保存済み型: {{ article.build_count }}件</p>{% endif %}
+        {% if article.summary_text and has_japanese_text(article.summary_text) %}<p>{{ article.summary_text }}</p>{% endif %}
+        {% if article.strengths_text and has_japanese_text(article.strengths_text) %}<p><strong>強み:</strong> {{ article.strengths_text }}</p>{% endif %}
+        {% if article.weaknesses_text and has_japanese_text(article.weaknesses_text) %}<p><strong>弱み:</strong> {{ article.weaknesses_text }}</p>{% endif %}
+        {% if article.checks_text and has_japanese_text(article.checks_text) %}<p><strong>対策:</strong> {{ article.checks_text }}</p>{% endif %}
+        {% if article.builds %}
+          {% for build in article.builds %}
+          <div class="build-row muted-box">
+            <div class="build-head">
+              <h4>{% if build.build_name %}{{ build.build_name }}{% else %}ビルド{% endif %}</h4>
+              {% if build.stat_points_text or build.stats_text %}<span class="build-stats-line">実数値: {{ build.stat_points_text or build.stats_text }}</span>{% endif %}
+            </div>
+            {% if build.description_text %}<p class="build-description">{{ build.description_text }}</p>{% endif %}
+            <div class="build-meta-line">
+              {% if build.nature_text %}<span class="build-kv"><strong>性格</strong><span>{{ build.nature_text }}</span></span>{% endif %}
+              {% if build.ability_text %}<span class="build-kv"><strong>特性</strong><span>{{ build.ability_text }}</span></span>{% endif %}
+              {% if build.held_item_text %}<span class="build-kv"><strong>持ち物</strong><span>{{ build.held_item_text }}</span></span>{% endif %}
+            </div>
+            {% if build.moves %}
+            <div class="build-meta-line">
+              <span class="build-kv compact"><strong>技</strong></span>
+              <div class="pill-list">
+                {% for move in build.moves %}
+                  <span class="pill">{{ display_name(move.name_ja or move.name_en or move.move_name_raw) }}</span>
+                {% endfor %}
+              </div>
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        {% endif %}
+      </article>
+    {% endfor %}
+  {% else %}
+    <p>ガイドデータなし</p>
+  {% endif %}
+</section>
+{% endblock %}

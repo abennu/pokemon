@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero card">
+  <h1>一覧検索</h1>
+  <p>ポケモン名は前方一致でサジェストします。別名も通常検索できます。育成論は日本語ソースを優先して表示します。</p>
+  <form method="get" action="{{ url_for('lookup') }}" class="search-form" data-search-form>
+    <div class="search-form__field">
+      <input
+        type="text"
+        name="q"
+        value="{{ query }}"
+        placeholder="例: ガオガエン / ガブリアス / フシギバナ"
+        autofocus
+        autocomplete="off"
+        aria-autocomplete="list"
+        aria-expanded="false"
+        aria-controls="pokemon-suggest-list"
+        data-search-input
+      >
+      <ul id="pokemon-suggest-list" class="search-suggest" role="listbox" hidden data-search-suggest></ul>
+    </div>
+    <button type="submit">検索</button>
+  </form>
+  <div class="stats-grid">
+    <div><strong>{{ counts.pokemon_forms }}</strong><span>ポケモン</span></div>
+    <div><strong>{{ counts.meta_snapshots }}</strong><span>メタスナップショット</span></div>
+    <div><strong>{{ counts.guide_articles }}</strong><span>ガイド記事</span></div>
+  </div>
+</section>
+
+{% if query %}
+<section class="card">
+  <h2>検索結果</h2>
+  {% if results %}
+    <ul class="result-list">
+      {% for row in results %}
+      <li>
+        <a href="{{ url_for('pokemon_detail', identifier=row.id) }}">
+          <strong>{{ row.name_ja }}</strong>
+          <span class="type-badge-row">
+            <span class="type-badge">
+              <img class="type-badge__icon" src="{{ url_for('static', path='/type-icons/' ~ row.type1 ~ '.png') }}" alt="{{ row.type1_ja }}" title="{{ row.type1_ja }}">
+            </span>
+            {% if row.type2_ja %}
+            <span class="type-badge">
+              <img class="type-badge__icon" src="{{ url_for('static', path='/type-icons/' ~ row.type2 ~ '.png') }}" alt="{{ row.type2_ja }}" title="{{ row.type2_ja }}">
+            </span>
+            {% endif %}
+          </span>
+          {% if row.is_champions_available %}
+            <em class="badge ok">使用可</em>
+          {% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>一致するポケモンが見つかりませんでした。</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="card">
+  <h2>使い方</h2>
+  <ol>
+    <li>DB 初期化</li>
+    <li>PokéAPI / GameWith / アルテマ からデータ投入</li>
+    <li>ブラウザで検索</li>
+  </ol>
+  <pre><code>python scripts/init_db.py --db data/pokemon_champions.db --reset
+python scripts/fetch_pokeapi_static.py --db data/pokemon_champions.db --limit 20 --fetch-ability-details
+python scripts/fetch_major_guides.py --db data/pokemon_champions.db
+uvicorn app.main:app --reload</code></pre>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const form = document.querySelector("[data-search-form]");
+  const input = document.querySelector("[data-search-input]");
+  const suggestList = document.querySelector("[data-search-suggest]");
+  if (!form || !input || !suggestList) {
+    return;
+  }
+
+  let suggestions = [];
+  let activeIndex = -1;
+  let requestId = 0;
+  let controller = null;
+  let blurTimer = null;
+
+  const escapeHtml = (value) =>
+    String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll("\"", "&quot;")
+      .replaceAll("'", "&#39;");
+
+  const closeSuggestions = () => {
+    controller?.abort();
+    controller = null;
+    requestId += 1;
+    suggestions = [];
+    activeIndex = -1;
+    suggestList.hidden = true;
+    suggestList.innerHTML = "";
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+
+  const updateActiveItem = () => {
+    const items = suggestList.querySelectorAll(".search-suggest__button");
+    items.forEach((item, index) => {
+      const active = index === activeIndex;
+      item.classList.toggle("is-active", active);
+      item.setAttribute("aria-selected", active ? "true" : "false");
+      if (active) {
+        input.setAttribute("aria-activedescendant", item.id);
+      }
+    });
+    if (activeIndex < 0) {
+      input.removeAttribute("aria-activedescendant");
+    }
+  };
+
+  const renderSuggestions = (results) => {
+    suggestions = results;
+    activeIndex = -1;
+    if (!results.length) {
+      closeSuggestions();
+      return;
+    }
+
+    suggestList.innerHTML = results
+      .map(
+        (row, index) => `
+          <li class="search-suggest__item">
+            <button
+              type="button"
+              id="pokemon-suggest-option-${index}"
+              class="search-suggest__button"
+              data-index="${index}"
+              role="option"
+              aria-selected="false"
+            >
+              <span class="search-suggest__name">${escapeHtml(row.name_ja)}</span>
+              <span class="search-suggest__meta">${escapeHtml(row.name_en)}</span>
+            </button>
+          </li>
+        `
+      )
+      .join("");
+    suggestList.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  };
+
+  const fetchSuggestions = async () => {
+    const query = input.value.trim();
+    if (!query) {
+      closeSuggestions();
+      return;
+    }
+
+    controller?.abort();
+    controller = new AbortController();
+    const currentRequestId = ++requestId;
+
+    try {
+      const response = await fetch(`/api/suggest?q=${encodeURIComponent(query)}&limit=8`, {
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        closeSuggestions();
+        return;
+      }
+      const payload = await response.json();
+      if (currentRequestId !== requestId) {
+        return;
+      }
+      renderSuggestions(payload.results ?? []);
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        closeSuggestions();
+      }
+    }
+  };
+
+  const selectSuggestion = (index) => {
+    const row = suggestions[index];
+    if (!row) {
+      return;
+    }
+    window.location.assign(`/pokemon/${row.id}`);
+  };
+
+  input.addEventListener("input", () => {
+    void fetchSuggestions();
+  });
+
+  input.addEventListener("focus", () => {
+    if (input.value.trim()) {
+      void fetchSuggestions();
+    }
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (suggestList.hidden || !suggestions.length) {
+      return;
+    }
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      activeIndex = (activeIndex + 1) % suggestions.length;
+      updateActiveItem();
+      return;
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      activeIndex = activeIndex <= 0 ? suggestions.length - 1 : activeIndex - 1;
+      updateActiveItem();
+      return;
+    }
+
+    if (event.key === "Enter" && activeIndex >= 0) {
+      event.preventDefault();
+      selectSuggestion(activeIndex);
+      return;
+    }
+
+    if (event.key === "Escape") {
+      closeSuggestions();
+    }
+  });
+
+  input.addEventListener("blur", () => {
+    blurTimer = window.setTimeout(closeSuggestions, 120);
+  });
+
+  suggestList.addEventListener("mousedown", () => {
+    if (blurTimer !== null) {
+      window.clearTimeout(blurTimer);
+      blurTimer = null;
+    }
+  });
+
+  suggestList.addEventListener("focusin", () => {
+    if (blurTimer !== null) {
+      window.clearTimeout(blurTimer);
+      blurTimer = null;
+    }
+  });
+
+  suggestList.addEventListener("click", (event) => {
+    const button = event.target.closest(".search-suggest__button");
+    if (!button) {
+      return;
+    }
+    selectSuggestion(Number(button.dataset.index));
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!form.contains(event.target)) {
+      closeSuggestions();
+    }
+  });
+})();
+</script>
+{% endblock %}

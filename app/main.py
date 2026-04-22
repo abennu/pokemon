@@ -1,0 +1,1783 @@
+from __future__ import annotations
+
+import os
+import re
+import sys
+import threading
+from html import escape
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from pokechamp_db.db import (
+    connect,
+    fetchall_dicts,
+    find_pokemon_form_id,
+    get_latest_snapshot_id,
+    initialize_database,
+    list_pokemon_name_prefix_results,
+    list_pokemon_search_results,
+    seed_defaults,
+)
+from pokechamp_db.parsers.altema_build import extract_altema_sections
+from pokechamp_db.parsers.game8_build import extract_game8_sections
+from pokechamp_db.parsers.gamewith_build import extract_gamewith_sections
+from pokechamp_db.team_store import (
+    document_type_label,
+    get_team_build,
+    get_team_build_document,
+    list_recent_team_documents,
+    list_team_build_documents,
+    list_team_build_members,
+    list_team_builds,
+    sync_local_team_data,
+)
+
+APP_TITLE = "ポケモンチャンピオンズ ローカル検索"
+BOARD_TITLE = "ポケモンチャンピオンズ 構築ボード"
+BATTLE_VIEW_TITLE = "ポケモンチャンピオンズ 対戦ビュー"
+DEFAULT_DB = PROJECT_ROOT / "data" / "pokemon_champions.db"
+WORKSPACE_ROOT = PROJECT_ROOT.parents[1]
+SCHEMA_PATH = PROJECT_ROOT / "schema.sql"
+_DB_SETUP_LOCK = threading.Lock()
+_DB_READY = False
+INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+
+app = FastAPI(title=APP_TITLE)
+app.mount("/static", StaticFiles(directory=str(PROJECT_ROOT / "app" / "static")), name="static")
+app.mount("/workspace", StaticFiles(directory=str(WORKSPACE_ROOT)), name="workspace")
+templates = Jinja2Templates(directory=str(PROJECT_ROOT / "app" / "templates"))
+
+SLOT_LABELS = {
+    "ability1": "通常特性1",
+    "ability2": "通常特性2",
+    "hidden": "隠れ特性",
+    "special": "特別枠",
+}
+
+TYPE_ICON_SLUGS = {
+    "normal",
+    "fire",
+    "water",
+    "electric",
+    "grass",
+    "ice",
+    "fighting",
+    "poison",
+    "ground",
+    "flying",
+    "psychic",
+    "bug",
+    "rock",
+    "ghost",
+    "dragon",
+    "dark",
+    "steel",
+    "fairy",
+}
+
+MOVE_CATEGORY_LABELS = {
+    "physical": "物理",
+    "special": "特殊",
+    "status": "変化",
+    "unknown": "不明",
+}
+
+NATURE_LABELS_EN = {
+    "Adamant": "いじっぱり",
+    "Bold": "ずぶとい",
+    "Brave": "ゆうかん",
+    "Calm": "おだやか",
+    "Careful": "しんちょう",
+    "Docile": "すなお",
+    "Gentle": "おとなしい",
+    "Hardy": "がんばりや",
+    "Hasty": "せっかち",
+    "Impish": "わんぱく",
+    "Jolly": "ようき",
+    "Lax": "のうてんき",
+    "Lonely": "さみしがり",
+    "Mild": "おっとり",
+    "Modest": "ひかえめ",
+    "Naive": "むじゃき",
+    "Naughty": "やんちゃ",
+    "Quiet": "れいせい",
+    "Quirky": "きまぐれ",
+    "Rash": "うっかりや",
+    "Relaxed": "のんき",
+    "Sassy": "なまいき",
+    "Serious": "まじめ",
+    "Timid": "おくびょう",
+}
+
+STAT_TOKEN_LABELS_EN = {
+    "Attack": "A",
+    "Atk": "A",
+    "Defense": "B",
+    "Def": "B",
+    "Special Attack": "C",
+    "SpA": "C",
+    "Special Defense": "D",
+    "SpD": "D",
+    "Speed": "S",
+    "Spe": "S",
+}
+
+COMMON_ITEM_LABELS_EN = {
+    "Assault Vest": "とつげきチョッキ",
+    "Booster Energy": "ブーストエナジー",
+    "Choice Band": "こだわりハチマキ",
+    "Choice Scarf": "こだわりスカーフ",
+    "Choice Specs": "こだわりメガネ",
+    "Clear Amulet": "クリアチャーム",
+    "Covert Cloak": "おんみつマント",
+    "Dragoninite": "カイリュナイト",
+    "Eviolite": "しんかのきせき",
+    "Expert Belt": "たつじんのおび",
+    "Focus Sash": "きあいのタスキ",
+    "Leftovers": "たべのこし",
+    "Life Orb": "いのちのたま",
+    "Light Clay": "ひかりのねんど",
+    "Lum Berry": "ラムのみ",
+    "Mental Herb": "メンタルハーブ",
+    "Rocky Helmet": "ゴツゴツメット",
+    "Safety Goggles": "ぼうじんゴーグル",
+    "Sitrus Berry": "オボンのみ",
+    "Throat Spray": "のどスプレー",
+    "Weakness Policy": "じゃくてんほけん",
+    "White Herb": "しろいハーブ",
+    "Yache Berry": "ヤチェのみ",
+}
+
+STAT_DISPLAY_LABELS = (
+    ("hp", "HP"),
+    ("atk", "こうげき"),
+    ("def", "ぼうぎょ"),
+    ("spa", "とくこう"),
+    ("spd", "とくぼう"),
+    ("spe", "すばやさ"),
+)
+
+STAT_ALIASES = {
+    "hp": "hp",
+    "h": "hp",
+    "こうげき": "atk",
+    "attack": "atk",
+    "atk": "atk",
+    "a": "atk",
+    "ぼうぎょ": "def",
+    "防御": "def",
+    "defense": "def",
+    "def": "def",
+    "b": "def",
+    "とくこう": "spa",
+    "特攻": "spa",
+    "specialattack": "spa",
+    "spattack": "spa",
+    "spatk": "spa",
+    "spa": "spa",
+    "c": "spa",
+    "とくぼう": "spd",
+    "特防": "spd",
+    "specialdefense": "spd",
+    "spdefense": "spd",
+    "spdef": "spd",
+    "spd": "spd",
+    "d": "spd",
+    "すばやさ": "spe",
+    "素早さ": "spe",
+    "speed": "spe",
+    "spe": "spe",
+    "s": "spe",
+}
+
+NATURE_EFFECTS = {
+    "がんばりや": (None, None),
+    "さみしがり": ("atk", "def"),
+    "ゆうかん": ("atk", "spe"),
+    "いじっぱり": ("atk", "spa"),
+    "やんちゃ": ("atk", "spd"),
+    "ずぶとい": ("def", "atk"),
+    "すなお": (None, None),
+    "のんき": ("def", "spe"),
+    "わんぱく": ("def", "spa"),
+    "のうてんき": ("def", "spd"),
+    "ひかえめ": ("spa", "atk"),
+    "おっとり": ("spa", "def"),
+    "れいせい": ("spa", "spe"),
+    "てれや": (None, None),
+    "うっかりや": ("spa", "spd"),
+    "おだやか": ("spd", "atk"),
+    "おとなしい": ("spd", "def"),
+    "なまいき": ("spd", "spe"),
+    "しんちょう": ("spd", "spa"),
+    "きまぐれ": (None, None),
+    "おくびょう": ("spe", "atk"),
+    "せっかち": ("spe", "def"),
+    "ようき": ("spe", "spa"),
+    "むじゃき": ("spe", "spd"),
+    "まじめ": (None, None),
+    "Hardy": (None, None),
+    "Lonely": ("atk", "def"),
+    "Brave": ("atk", "spe"),
+    "Adamant": ("atk", "spa"),
+    "Naughty": ("atk", "spd"),
+    "Bold": ("def", "atk"),
+    "Docile": (None, None),
+    "Relaxed": ("def", "spe"),
+    "Impish": ("def", "spa"),
+    "Lax": ("def", "spd"),
+    "Modest": ("spa", "atk"),
+    "Mild": ("spa", "def"),
+    "Quiet": ("spa", "spe"),
+    "Bashful": (None, None),
+    "Rash": ("spa", "spd"),
+    "Calm": ("spd", "atk"),
+    "Gentle": ("spd", "def"),
+    "Sassy": ("spd", "spe"),
+    "Careful": ("spd", "spa"),
+    "Quirky": (None, None),
+    "Timid": ("spe", "atk"),
+    "Hasty": ("spe", "def"),
+    "Jolly": ("spe", "spa"),
+    "Naive": ("spe", "spd"),
+    "Serious": (None, None),
+}
+
+BATTLE_SNAPSHOT_FORMAT_CODE = "championspreview"
+JAPANESE_GUIDE_SOURCES = {"gamewith", "game8", "altema"}
+
+
+def has_japanese_text(value: Any) -> bool:
+    text = str(value or "")
+    return any(
+        ("\u3040" <= ch <= "\u30ff")
+        or ("\u3400" <= ch <= "\u4dbf")
+        or ("\u4e00" <= ch <= "\u9fff")
+        for ch in text
+    )
+
+
+def guide_display_title(article: dict[str, Any]) -> str:
+    title = str(article.get("article_title") or "").strip()
+    if has_japanese_text(title):
+        return title
+    source_url = str(article.get("source_url") or "")
+    if "game8.co" in source_url:
+        return "Game8 育成記事"
+    return "外部ガイド"
+
+
+def source_label(source_url: str) -> str:
+    if "gamewith.jp" in source_url:
+        return "GameWith"
+    if "game8.co" in source_url:
+        return "Game8"
+    if "altema.jp" in source_url:
+        return "アルテマ"
+    if "pikalytics.com" in source_url:
+        return "Pikalytics"
+    return "ソース"
+
+
+def group_type_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[float, list[dict[str, Any]]] = {}
+    for row in rows:
+        multiplier = float(row["multiplier"])
+        grouped.setdefault(multiplier, []).append(row)
+    return [
+        {"multiplier": multiplier, "rows": grouped[multiplier]}
+        for multiplier in sorted(grouped.keys(), reverse=True)
+    ]
+
+
+def display_name(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    item_label = COMMON_ITEM_LABELS_EN.get(text)
+    if item_label:
+        return item_label
+    nature_label = localize_nature_text(text)
+    if nature_label != text:
+        return nature_label
+    if has_japanese_text(text):
+        return text
+    if "-" in text:
+        return text.replace("-", " ").title()
+    return text
+
+
+def localize_nature_text(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text or has_japanese_text(text):
+        return text
+    compact = " ".join(text.split())
+    match = re.match(r"^([A-Za-z]+)\s*\(([^)]*)\)$", compact)
+    if match:
+        nature_name = NATURE_LABELS_EN.get(match.group(1), match.group(1))
+        details = []
+        for token in match.group(2).split(","):
+            token = token.strip()
+            stat_match = re.match(r"^([A-Za-z ]+)\s*([▲▼↑↓])$", token)
+            if not stat_match:
+                continue
+            stat_name = STAT_TOKEN_LABELS_EN.get(stat_match.group(1).strip(), stat_match.group(1).strip())
+            arrow = "↑" if stat_match.group(2) in {"▲", "↑"} else "↓"
+            details.append(f"{stat_name}{arrow}")
+        return f"{nature_name} ({' / '.join(details)})" if details else nature_name
+    return NATURE_LABELS_EN.get(compact, compact)
+
+
+def _canonical_stat_key(label: Any) -> str | None:
+    text = str(label or "").strip()
+    if not text:
+        return None
+    compact = re.sub(r"[\s_/\-]+", "", text).lower()
+    compact = compact.replace("specialattack", "spa").replace("specialdefense", "spd")
+    compact = compact.replace("spattack", "spa").replace("spdefense", "spd").replace("spdef", "spd")
+    return STAT_ALIASES.get(compact)
+
+
+def parse_point_spread(value: Any) -> dict[str, int]:
+    points = {key: 0 for key, _ in STAT_DISPLAY_LABELS}
+    text = str(value or "").strip()
+    if not text:
+        return points
+    for part in text.replace("努力値:", "").split("/"):
+        token = part.strip()
+        match = re.match(r"^([A-Za-z\u3040-\u30ff\u3400-\u9fff]+)\s*\+?\s*(\d+)$", token)
+        if not match:
+            continue
+        stat_key = _canonical_stat_key(match.group(1))
+        if not stat_key:
+            continue
+        points[stat_key] = int(match.group(2))
+    return points
+
+
+def parse_stats_text(value: Any) -> dict[str, int]:
+    stats: dict[str, int] = {}
+    text = str(value or "").strip()
+    if not text:
+        return stats
+    for part in text.split("/"):
+        token = part.strip()
+        match = re.match(r"^([A-Za-z\u3040-\u30ff\u3400-\u9fff]+)\s*([0-9]+)", token)
+        if not match:
+            continue
+        stat_key = _canonical_stat_key(match.group(1))
+        if not stat_key:
+            continue
+        stats[stat_key] = int(match.group(2))
+    return stats
+
+
+def _points_to_evs(points: int) -> int:
+    if points <= 0:
+        return 0
+    return max(4, points * 8 - 4)
+
+
+def derive_stats_from_base(
+    *,
+    base_stats: dict[str, int | None],
+    nature_text: Any,
+    points: dict[str, int],
+) -> dict[str, int]:
+    localized_nature = localize_nature_text(nature_text)
+    nature_name = re.sub(r"\s*\(.*$", "", localized_nature).strip() or re.sub(r"\s*\(.*$", "", str(nature_text or "")).strip()
+    up_stat, down_stat = NATURE_EFFECTS.get(nature_name, (None, None))
+    derived: dict[str, int] = {}
+    for stat_key, _label in STAT_DISPLAY_LABELS:
+        base_value = base_stats.get(stat_key)
+        if base_value is None:
+            continue
+        ev_value = _points_to_evs(points.get(stat_key, 0))
+        iv_component = 31 + (ev_value // 4)
+        if stat_key == "hp":
+            derived[stat_key] = ((int(base_value) * 2 + iv_component) * 50) // 100 + 60
+            continue
+        nature_multiplier = 1.0
+        if stat_key == up_stat:
+            nature_multiplier = 1.1
+        elif stat_key == down_stat:
+            nature_multiplier = 0.9
+        raw_stat = ((int(base_value) * 2 + iv_component) * 50) // 100 + 5
+        derived[stat_key] = int(raw_stat * nature_multiplier)
+    return derived
+
+
+def compose_stat_points_text(
+    *,
+    stats_text: Any,
+    ev_spread_text: Any,
+    nature_text: Any,
+    base_stats: dict[str, int | None],
+) -> str | None:
+    points = parse_point_spread(ev_spread_text)
+    stats = parse_stats_text(stats_text)
+    if len(stats) < len(STAT_DISPLAY_LABELS):
+        derived = derive_stats_from_base(base_stats=base_stats, nature_text=nature_text, points=points)
+        if len(derived) == len(STAT_DISPLAY_LABELS):
+            stats = derived
+    if len(stats) < len(STAT_DISPLAY_LABELS):
+        return str(stats_text or "").strip() or None
+    return " / ".join(
+        f"{label}{stats[stat_key]}({points[stat_key]})" if points.get(stat_key, 0) > 0 else f"{label}{stats[stat_key]}"
+        for stat_key, label in STAT_DISPLAY_LABELS
+        if stat_key in stats
+    )
+
+
+def workspace_asset_url(path: Any) -> str:
+    relative_path = str(path or "").strip().lstrip("/")
+    if not relative_path:
+        return ""
+    return f"/workspace/{quote(relative_path)}"
+
+
+def dedupe_highlights(items: list[dict[str, Any]], limit: int = 6) -> list[dict[str, Any]]:
+    unique: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in items:
+        key = (str(item.get("title") or "").strip(), str(item.get("body") or "").strip())
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+        if len(unique) >= limit:
+            break
+    return unique
+
+
+def _render_inline_code_html(text: str) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for match in INLINE_CODE_RE.finditer(text):
+        parts.append(escape(text[cursor:match.start()]))
+        parts.append(f"<code>{escape(match.group(1))}</code>")
+        cursor = match.end()
+    parts.append(escape(text[cursor:]))
+    return "".join(parts)
+
+
+def render_inline_markdown(value: Any) -> Markup:
+    return Markup(_render_inline_code_html(str(value or "")))
+
+
+def render_preformatted_markdown(value: Any) -> Markup:
+    text = str(value or "")
+    return Markup(_render_inline_code_html(text))
+
+
+def guide_source_priority(source_code: str, source_url: str) -> int:
+    code = str(source_code or "").strip()
+    if code == "gamewith" or "gamewith.jp" in source_url:
+        return 1
+    if code == "altema" or "altema.jp" in source_url:
+        return 2
+    if code == "game8" or "game8.co" in source_url:
+        return 3
+    return 9
+
+
+def extract_guide_sections(source_url: str, html: str) -> list[dict[str, Any]]:
+    if "gamewith.jp" in source_url:
+        return extract_gamewith_sections(html)
+    if "game8.co" in source_url:
+        return extract_game8_sections(html)
+    if "altema.jp" in source_url:
+        return extract_altema_sections(html)
+    return []
+
+
+def article_quality_key(article: dict[str, Any]) -> tuple[int, int, int]:
+    return (
+        int(article.get("build_count") or 0),
+        1 if article.get("summary_text") else 0,
+        int(article.get("guide_article_id") or 0),
+    )
+
+
+def build_summary_parts(value: Any) -> dict[str, str | None]:
+    text = str(value or "").strip()
+    if not text:
+        return {"stats_text": None, "description_text": None}
+
+    compact = " ".join(text.split())
+    if re.search(r"HP\d+", compact) and compact.count("/") >= 3:
+        return {"stats_text": compact, "description_text": None}
+    return {"stats_text": None, "description_text": compact}
+
+
+def build_text_parts(stats_value: Any, summary_value: Any) -> dict[str, str | None]:
+    stats_text = str(stats_value or "").strip() or None
+    summary_text = str(summary_value or "").strip() or None
+    if stats_text:
+        return {"stats_text": stats_text, "description_text": summary_text}
+    return build_summary_parts(summary_text)
+
+
+def guide_build_is_complete(build: dict[str, Any]) -> bool:
+    required_fields = ("held_item_text", "nature_text", "ability_text", "ev_spread_text")
+    if any(not str(build.get(field) or "").strip() for field in required_fields):
+        return False
+    moves = build.get("moves") or []
+    return len(moves) >= 4
+
+
+templates.env.globals["slot_label"] = lambda slot: SLOT_LABELS.get(str(slot), str(slot))
+templates.env.globals["has_japanese_text"] = has_japanese_text
+templates.env.globals["guide_display_title"] = guide_display_title
+templates.env.globals["source_label"] = source_label
+templates.env.globals["display_name"] = display_name
+templates.env.globals["workspace_asset_url"] = workspace_asset_url
+templates.env.globals["document_type_label"] = document_type_label
+templates.env.globals["render_inline_markdown"] = render_inline_markdown
+templates.env.globals["render_preformatted_markdown"] = render_preformatted_markdown
+
+
+def get_db_path() -> Path:
+    return Path(os.environ.get("POKECHAMP_DB", str(DEFAULT_DB)))
+
+
+def ensure_database_ready() -> None:
+    global _DB_READY
+    if _DB_READY:
+        return
+    with _DB_SETUP_LOCK:
+        if _DB_READY:
+            return
+        conn = connect(get_db_path())
+        try:
+            initialize_database(conn, SCHEMA_PATH)
+            seed_defaults(conn)
+            sync_local_team_data(conn, WORKSPACE_ROOT)
+        finally:
+            conn.close()
+        _DB_READY = True
+
+
+def db_connect():
+    ensure_database_ready()
+    return connect(get_db_path())
+
+
+@app.on_event("startup")
+def app_startup() -> None:
+    ensure_database_ready()
+
+
+def _row_or_none(row: Any) -> dict[str, Any] | None:
+    return dict(row) if row is not None else None
+
+
+def _resolve_pokemon_form_id(conn, identifier: str) -> int | None:
+    if identifier.isdigit():
+        return int(identifier)
+    return find_pokemon_form_id(conn, identifier)
+
+
+def type_icon_path(type_slug: Any) -> str | None:
+    slug = str(type_slug or "").strip()
+    if slug in TYPE_ICON_SLUGS:
+        return f"/static/type-icons/{slug}.png"
+    return None
+
+
+def move_category_icon_path(category: Any) -> str:
+    slug = str(category or "unknown").strip()
+    if slug not in MOVE_CATEGORY_LABELS:
+        slug = "unknown"
+    if slug == "unknown":
+        return f"/static/move-category-icons/{slug}.svg"
+    return f"/static/move-category-icons/{slug}.jpg"
+
+
+def move_payload(row: dict[str, Any]) -> dict[str, Any]:
+    category = str(row.get("category") or "unknown").strip()
+    if category not in MOVE_CATEGORY_LABELS:
+        category = "unknown"
+    move_type = str(row.get("move_type") or "").strip()
+    return {
+        "name": display_name(row.get("name_ja") or row.get("name_en") or row.get("move_name_raw")),
+        "usage_pct": row.get("usage_pct"),
+        "type_label": row.get("move_type_ja") or move_type,
+        "type_icon_path": type_icon_path(move_type) if category != "unknown" else None,
+        "category_label": MOVE_CATEGORY_LABELS[category],
+        "category_icon_path": move_category_icon_path(category),
+        "description": display_name(row.get("short_effect")),
+    }
+
+
+def pick_or_first(rows: list[dict[str, Any]], index: int) -> dict[str, Any] | None:
+    if not rows:
+        return None
+    if index < len(rows):
+        return rows[index]
+    return rows[0]
+
+
+def compose_meta_move_sets(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    if not rows:
+        return []
+    patterns = (
+        (0, 1, 2, 3),
+        (0, 1, 2, 4),
+        (0, 1, 3, 4),
+    )
+    move_sets: list[list[dict[str, Any]]] = []
+    for pattern in patterns:
+        selected: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        for idx in pattern:
+            if idx >= len(rows):
+                continue
+            row = rows[idx]
+            name = str(row.get("name") or "")
+            if name in seen_names:
+                continue
+            selected.append(row)
+            seen_names.add(name)
+        if not selected:
+            selected = rows[: min(4, len(rows))]
+        move_sets.append(selected)
+    return move_sets
+
+
+def get_pokemon_payload(identifier: str, format_code: str | None = None) -> dict[str, Any]:
+    conn = db_connect()
+    try:
+        pokemon_form_id = _resolve_pokemon_form_id(conn, identifier)
+        if pokemon_form_id is None:
+            raise HTTPException(status_code=404, detail="ポケモンが見つかりません")
+
+        pokemon = conn.execute(
+            """
+            SELECT pf.*, t1.name_ja AS type1_ja, t1.name_en AS type1_en,
+                   t2.name_ja AS type2_ja, t2.name_en AS type2_en
+            FROM pokemon_forms pf
+            LEFT JOIN types t1 ON t1.slug = pf.type1
+            LEFT JOIN types t2 ON t2.slug = pf.type2
+            WHERE pf.id = ?
+            """,
+            (pokemon_form_id,),
+        ).fetchone()
+        if pokemon is None:
+            raise HTTPException(status_code=404, detail="ポケモンが見つかりません")
+
+        base_stats_map = {
+            "hp": pokemon["base_hp"],
+            "atk": pokemon["base_atk"],
+            "def": pokemon["base_def"],
+            "spa": pokemon["base_spa"],
+            "spd": pokemon["base_spd"],
+            "spe": pokemon["base_spe"],
+        }
+
+        aliases = fetchall_dicts(
+            conn,
+            """
+            SELECT alias_text, alias_source
+            FROM pokemon_aliases
+            WHERE pokemon_form_id = ?
+            ORDER BY alias_source, alias_text
+            """,
+            (pokemon_form_id,),
+        )
+        weaknesses = fetchall_dicts(
+            conn,
+            """
+            SELECT pwp.attacking_type, t.name_ja AS attacking_type_ja, t.name_en AS attacking_type_en, pwp.multiplier
+            FROM pokemon_weakness_profile pwp
+            JOIN types t ON t.slug = pwp.attacking_type
+            WHERE pwp.pokemon_form_id = ?
+              AND pwp.multiplier > 1
+            ORDER BY pwp.multiplier DESC, pwp.attacking_type ASC
+            """,
+            (pokemon_form_id,),
+        )
+        resistances = fetchall_dicts(
+            conn,
+            """
+            SELECT pwp.attacking_type, t.name_ja AS attacking_type_ja, t.name_en AS attacking_type_en, pwp.multiplier
+            FROM pokemon_weakness_profile pwp
+            JOIN types t ON t.slug = pwp.attacking_type
+            WHERE pwp.pokemon_form_id = ?
+              AND pwp.multiplier < 1
+            ORDER BY pwp.multiplier ASC, pwp.attacking_type ASC
+            """,
+            (pokemon_form_id,),
+        )
+        abilities = fetchall_dicts(
+            conn,
+            """
+            SELECT a.name_ja, a.name_en, pa.slot, a.short_effect
+            FROM pokemon_abilities pa
+            JOIN abilities a ON a.id = pa.ability_id
+            WHERE pa.pokemon_form_id = ?
+            ORDER BY CASE pa.slot WHEN 'ability1' THEN 1 WHEN 'ability2' THEN 2 WHEN 'hidden' THEN 3 ELSE 4 END,
+                     a.name_en ASC
+            """,
+            (pokemon_form_id,),
+        )
+
+        snapshot_id = get_latest_snapshot_id(conn, format_code=format_code)
+        meta: dict[str, Any] = {"snapshot": None, "moves": [], "items": [], "abilities": [], "spreads": [], "teammates": [], "counters": []}
+        if snapshot_id is not None:
+            snapshot = conn.execute(
+                "SELECT * FROM meta_snapshots WHERE id = ?",
+                (snapshot_id,),
+            ).fetchone()
+            meta["snapshot"] = _row_or_none(snapshot)
+            meta["usage"] = _row_or_none(
+                conn.execute(
+                    "SELECT usage_pct, rank FROM pokemon_usage WHERE snapshot_id = ? AND pokemon_form_id = ?",
+                    (snapshot_id, pokemon_form_id),
+                ).fetchone()
+            )
+            meta["moves"] = fetchall_dicts(
+                conn,
+                """
+                SELECT m.name_ja, m.name_en, pmu.usage_pct, pmu.rank
+                FROM pokemon_move_usage pmu
+                JOIN moves m ON m.id = pmu.move_id
+                WHERE pmu.snapshot_id = ? AND pmu.pokemon_form_id = ?
+                ORDER BY COALESCE(pmu.rank, 9999), pmu.usage_pct DESC
+                LIMIT 12
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            meta["items"] = fetchall_dicts(
+                conn,
+                """
+                SELECT i.name_ja, i.name_en, piu.usage_pct, piu.rank
+                FROM pokemon_item_usage piu
+                JOIN items i ON i.id = piu.item_id
+                WHERE piu.snapshot_id = ? AND piu.pokemon_form_id = ?
+                ORDER BY COALESCE(piu.rank, 9999), piu.usage_pct DESC
+                LIMIT 12
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            meta["abilities"] = fetchall_dicts(
+                conn,
+                """
+                SELECT a.name_ja, a.name_en, pau.usage_pct, pau.rank
+                FROM pokemon_ability_usage pau
+                JOIN abilities a ON a.id = pau.ability_id
+                WHERE pau.snapshot_id = ? AND pau.pokemon_form_id = ?
+                ORDER BY COALESCE(pau.rank, 9999), pau.usage_pct DESC
+                LIMIT 12
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            meta["spreads"] = fetchall_dicts(
+                conn,
+                """
+                SELECT nature_text, ev_spread_text, usage_pct, rank
+                FROM pokemon_spread_usage
+                WHERE snapshot_id = ? AND pokemon_form_id = ?
+                ORDER BY COALESCE(rank, 9999), usage_pct DESC
+                LIMIT 12
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            for spread in meta["spreads"]:
+                spread["nature_text"] = display_name(spread.get("nature_text"))
+                spread["stat_points_text"] = compose_stat_points_text(
+                    stats_text=None,
+                    ev_spread_text=spread.get("ev_spread_text"),
+                    nature_text=spread.get("nature_text"),
+                    base_stats=base_stats_map,
+                )
+            meta["teammates"] = fetchall_dicts(
+                conn,
+                """
+                SELECT pf.name_ja, pf.name_en, pt.usage_pct, pt.rank
+                FROM pokemon_teammates pt
+                JOIN pokemon_forms pf ON pf.id = pt.teammate_pokemon_form_id
+                WHERE pt.snapshot_id = ? AND pt.pokemon_form_id = ?
+                ORDER BY COALESCE(pt.rank, 9999), pt.usage_pct DESC
+                LIMIT 12
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            meta["counters"] = fetchall_dicts(
+                conn,
+                """
+                SELECT pf.name_ja, pf.name_en, pc.score, pc.rank, pc.notes
+                FROM pokemon_counters pc
+                JOIN pokemon_forms pf ON pf.id = pc.counter_pokemon_form_id
+                WHERE pc.snapshot_id = ? AND pc.pokemon_form_id = ?
+                ORDER BY COALESCE(pc.rank, 9999), pc.score DESC
+                LIMIT 12
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+
+        guides = fetchall_dicts(
+            conn,
+            """
+            SELECT ga.id AS guide_article_id,
+                   s.code AS source_code,
+                   ga.article_title,
+                   ga.source_url,
+                   ga.updated_at,
+                   ga.summary_text,
+                   ga.strengths_text,
+                   ga.weaknesses_text,
+                   ga.checks_text,
+                   gb.id AS guide_build_id,
+                   gb.build_name,
+                   gb.display_order,
+                   gb.held_item_text,
+                   gb.nature_text,
+                   gb.ev_spread_text,
+                   gb.ability_text,
+                   gb.stats_text,
+                   gb.summary_text AS build_summary_text
+            FROM guide_articles ga
+            JOIN sources s ON s.id = ga.source_id
+            LEFT JOIN guide_builds gb ON gb.guide_article_id = ga.id
+            WHERE COALESCE(gb.pokemon_form_id, ga.pokemon_form_id) = ?
+              AND s.code IN ('gamewith', 'game8', 'altema')
+            ORDER BY CASE s.code
+                       WHEN 'gamewith' THEN 1
+                       WHEN 'altema' THEN 2
+                       WHEN 'game8' THEN 3
+                       ELSE 9
+                     END ASC,
+                     ga.updated_at DESC,
+                     ga.id DESC,
+                     gb.display_order ASC
+            """,
+            (pokemon_form_id,),
+        )
+        build_moves = fetchall_dicts(
+            conn,
+            """
+            SELECT gbm.guide_build_id, gbm.display_order, gbm.move_name_raw, m.name_en, m.name_ja
+            FROM guide_build_moves gbm
+            LEFT JOIN moves m ON m.id = gbm.move_id
+            WHERE gbm.guide_build_id IN (
+              SELECT id FROM guide_builds WHERE pokemon_form_id = ? OR pokemon_name_raw = ?
+            )
+            ORDER BY gbm.guide_build_id ASC, gbm.display_order ASC
+            """,
+            (pokemon_form_id, pokemon["name_en"]),
+        )
+        moves_by_build: dict[int, list[dict[str, Any]]] = {}
+        for row in build_moves:
+            moves_by_build.setdefault(int(row["guide_build_id"]), []).append(row)
+
+        grouped_guides: list[dict[str, Any]] = []
+        article_index: dict[int, dict[str, Any]] = {}
+        for row in guides:
+            article_id = int(row["guide_article_id"])
+            article = article_index.get(article_id)
+            if article is None:
+                article = {
+                    "guide_article_id": article_id,
+                    "source_code": row["source_code"],
+                    "source_priority": guide_source_priority(str(row["source_code"] or ""), str(row["source_url"] or "")),
+                    "article_title": row["article_title"],
+                    "source_url": row["source_url"],
+                    "updated_at": row["updated_at"],
+                    "summary_text": row["summary_text"],
+                    "strengths_text": row["strengths_text"],
+                    "weaknesses_text": row["weaknesses_text"],
+                    "checks_text": row["checks_text"],
+                    "build_count": 0,
+                    "builds": [],
+                    "build": None,
+                }
+                article_index[article_id] = article
+                grouped_guides.append(article)
+            if row["guide_build_id"] is None:
+                continue
+            summary_parts = build_text_parts(row.get("stats_text"), row["build_summary_text"])
+            build = {
+                "guide_build_id": row["guide_build_id"],
+                "build_name": display_name(row["build_name"]),
+                "held_item_text": display_name(row["held_item_text"]),
+                "nature_text": display_name(row["nature_text"]),
+                "ev_spread_text": row["ev_spread_text"],
+                "ability_text": display_name(row["ability_text"]),
+                "summary_text": row["build_summary_text"],
+                "stats_text": summary_parts["stats_text"],
+                "stat_points_text": compose_stat_points_text(
+                    stats_text=summary_parts["stats_text"],
+                    ev_spread_text=row["ev_spread_text"],
+                    nature_text=row["nature_text"],
+                    base_stats=base_stats_map,
+                ),
+                "description_text": summary_parts["description_text"],
+                "moves": moves_by_build.get(int(row["guide_build_id"]), []),
+            }
+            article["builds"].append(build)
+        for article in grouped_guides:
+            article["builds"] = [build for build in article["builds"] if guide_build_is_complete(build)]
+            article["build_count"] = len(article["builds"])
+            article["build"] = article["builds"][0] if article["builds"] else None
+
+        best_by_source: dict[str, dict[str, Any]] = {}
+        for article in grouped_guides:
+            source_key = str(article.get("source_code") or article.get("source_url") or article.get("guide_article_id"))
+            current = best_by_source.get(source_key)
+            if current is None or article_quality_key(article) > article_quality_key(current):
+                best_by_source[source_key] = article
+        grouped_guides = sorted(
+            best_by_source.values(),
+            key=lambda article: (
+                int(article.get("source_priority") or 9),
+                -(int(article.get("build_count") or 0)),
+                -(int(article.get("guide_article_id") or 0)),
+            ),
+        )
+
+        meta["has_any"] = bool(
+            meta.get("snapshot")
+            or meta.get("usage")
+            or meta.get("moves")
+            or meta.get("items")
+            or meta.get("abilities")
+            or meta.get("spreads")
+            or meta.get("teammates")
+            or meta.get("counters")
+        )
+
+        return {
+            "pokemon": dict(pokemon),
+            "aliases": aliases,
+            "weaknesses": weaknesses,
+            "weakness_groups": group_type_rows(weaknesses),
+            "resistances": resistances,
+            "resistance_groups": group_type_rows(resistances),
+            "abilities": abilities,
+            "meta": meta,
+            "guides": grouped_guides,
+        }
+    finally:
+        conn.close()
+
+
+def get_guide_payload(guide_article_id: int) -> dict[str, Any]:
+    conn = db_connect()
+    try:
+        article = conn.execute(
+            """
+            SELECT ga.*,
+                   pf.name_ja,
+                   pf.name_en
+            FROM guide_articles ga
+            LEFT JOIN pokemon_forms pf ON pf.id = ga.pokemon_form_id
+            WHERE ga.id = ?
+            """,
+            (guide_article_id,),
+        ).fetchone()
+        if article is None:
+            raise HTTPException(status_code=404, detail="ガイドが見つかりません")
+
+        base_stats_map = {key: None for key, _label in STAT_DISPLAY_LABELS}
+        if article["pokemon_form_id"] is not None:
+            base_stats_row = conn.execute(
+                """
+                SELECT base_hp, base_atk, base_def, base_spa, base_spd, base_spe
+                FROM pokemon_forms
+                WHERE id = ?
+                """,
+                (article["pokemon_form_id"],),
+            ).fetchone()
+            if base_stats_row is not None:
+                base_stats_map = {
+                    "hp": base_stats_row["base_hp"],
+                    "atk": base_stats_row["base_atk"],
+                    "def": base_stats_row["base_def"],
+                    "spa": base_stats_row["base_spa"],
+                    "spd": base_stats_row["base_spd"],
+                    "spe": base_stats_row["base_spe"],
+                }
+
+        raw_document = conn.execute(
+            """
+            SELECT rd.id, rd.body, rd.content_type, rd.fetched_at
+            FROM raw_documents rd
+            WHERE rd.url = ?
+              AND rd.source_id = ?
+            ORDER BY rd.fetched_at DESC, rd.id DESC
+            LIMIT 1
+            """,
+            (article["source_url"], article["source_id"]),
+        ).fetchone()
+        if raw_document is None:
+            raise HTTPException(status_code=404, detail="ローカル保存済みガイドが見つかりません")
+
+        builds = fetchall_dicts(
+            conn,
+            """
+            SELECT gb.id AS guide_build_id,
+                   gb.build_name,
+                   gb.display_order,
+                   gb.held_item_text,
+                   gb.nature_text,
+                   gb.ev_spread_text,
+                   gb.ability_text,
+                   gb.stats_text,
+                   gb.summary_text
+            FROM guide_builds gb
+            WHERE gb.guide_article_id = ?
+            ORDER BY gb.display_order ASC, gb.id ASC
+            """,
+            (guide_article_id,),
+        )
+        build_moves = fetchall_dicts(
+            conn,
+            """
+            SELECT gbm.guide_build_id,
+                   gbm.display_order,
+                   gbm.move_name_raw,
+                   m.name_ja,
+                   m.name_en
+            FROM guide_build_moves gbm
+            LEFT JOIN moves m ON m.id = gbm.move_id
+            WHERE gbm.guide_build_id IN (
+              SELECT id FROM guide_builds WHERE guide_article_id = ?
+            )
+            ORDER BY gbm.guide_build_id ASC, gbm.display_order ASC
+            """,
+            (guide_article_id,),
+        )
+        moves_by_build: dict[int, list[dict[str, Any]]] = {}
+        for row in build_moves:
+            moves_by_build.setdefault(int(row["guide_build_id"]), []).append(row)
+        visible_builds: list[dict[str, Any]] = []
+        for build in builds:
+            summary_parts = build_text_parts(build.get("stats_text"), build.get("summary_text"))
+            build["moves"] = moves_by_build.get(int(build["guide_build_id"]), [])
+            build["build_name"] = display_name(build.get("build_name"))
+            build["held_item_text"] = display_name(build.get("held_item_text"))
+            build["nature_text"] = display_name(build.get("nature_text"))
+            build["ability_text"] = display_name(build.get("ability_text"))
+            build["stats_text"] = summary_parts["stats_text"]
+            build["stat_points_text"] = compose_stat_points_text(
+                stats_text=summary_parts["stats_text"],
+                ev_spread_text=build.get("ev_spread_text"),
+                nature_text=build.get("nature_text"),
+                base_stats=base_stats_map,
+            )
+            build["description_text"] = summary_parts["description_text"]
+            if guide_build_is_complete(build):
+                visible_builds.append(build)
+
+        sections = extract_guide_sections(str(article["source_url"] or ""), str(raw_document["body"] or ""))
+        return {
+            "article": dict(article),
+            "raw_document": dict(raw_document),
+            "builds": visible_builds,
+            "sections": sections,
+        }
+    finally:
+        conn.close()
+
+
+def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
+    conn = db_connect()
+    try:
+        pokemon_form_id = _resolve_pokemon_form_id(conn, identifier)
+        if pokemon_form_id is None:
+            raise HTTPException(status_code=404, detail="ポケモンが見つかりません")
+
+        pokemon = conn.execute(
+            """
+            SELECT pf.*,
+                   t1.name_ja AS type1_ja,
+                   t2.name_ja AS type2_ja
+            FROM pokemon_forms pf
+            LEFT JOIN types t1 ON t1.slug = pf.type1
+            LEFT JOIN types t2 ON t2.slug = pf.type2
+            WHERE pf.id = ?
+            """,
+            (pokemon_form_id,),
+        ).fetchone()
+        if pokemon is None:
+            raise HTTPException(status_code=404, detail="ポケモンが見つかりません")
+
+        base_stats_map = {
+            "hp": pokemon["base_hp"],
+            "atk": pokemon["base_atk"],
+            "def": pokemon["base_def"],
+            "spa": pokemon["base_spa"],
+            "spd": pokemon["base_spd"],
+            "spe": pokemon["base_spe"],
+        }
+
+        weaknesses = fetchall_dicts(
+            conn,
+            """
+            SELECT pwp.attacking_type,
+                   t.name_ja AS attacking_type_ja,
+                   pwp.multiplier
+            FROM pokemon_weakness_profile pwp
+            JOIN types t ON t.slug = pwp.attacking_type
+            WHERE pwp.pokemon_form_id = ?
+              AND pwp.multiplier > 1
+            ORDER BY pwp.multiplier DESC, pwp.attacking_type ASC
+            """,
+            (pokemon_form_id,),
+        )
+        weakness_groups = group_type_rows(weaknesses)
+        for group in weakness_groups:
+            for row in group["rows"]:
+                row["icon_path"] = type_icon_path(row["attacking_type"])
+
+        abilities = fetchall_dicts(
+            conn,
+            """
+            SELECT a.name_ja, a.name_en, pa.slot, a.short_effect
+            FROM pokemon_abilities pa
+            JOIN abilities a ON a.id = pa.ability_id
+            WHERE pa.pokemon_form_id = ?
+            ORDER BY CASE pa.slot WHEN 'ability1' THEN 1 WHEN 'ability2' THEN 2 WHEN 'hidden' THEN 3 ELSE 4 END,
+                     a.name_en ASC
+            """,
+            (pokemon_form_id,),
+        )
+
+        guide_rows = fetchall_dicts(
+            conn,
+            """
+            SELECT ga.id AS guide_article_id,
+                   ga.source_url,
+                   ga.updated_at,
+                   gb.id AS guide_build_id,
+                   gb.build_name,
+                   gb.display_order,
+                   gb.held_item_text,
+                   gb.nature_text,
+                   gb.ev_spread_text,
+                   gb.ability_text,
+                   gb.stats_text,
+                   gb.summary_text
+            FROM guide_builds gb
+            JOIN guide_articles ga ON ga.id = gb.guide_article_id
+            JOIN sources s ON s.id = ga.source_id
+            WHERE (
+                    gb.pokemon_form_id = ?
+                 OR lower(gb.pokemon_name_raw) = lower(?)
+                 OR gb.pokemon_name_raw = ?
+                  )
+              AND s.code IN ('gamewith', 'game8', 'altema')
+            ORDER BY CASE s.code
+                       WHEN 'gamewith' THEN 1
+                       WHEN 'altema' THEN 2
+                       WHEN 'game8' THEN 3
+                       ELSE 9
+                     END ASC,
+                     ga.updated_at DESC,
+                     ga.id DESC,
+                     gb.display_order ASC,
+                     gb.id ASC
+            LIMIT 9
+            """,
+            (pokemon_form_id, pokemon["name_en"], pokemon["name_ja"]),
+        )
+        guide_build_moves = fetchall_dicts(
+            conn,
+            """
+            SELECT gbm.guide_build_id,
+                   gbm.display_order,
+                   gbm.move_name_raw,
+                   COALESCE(
+                     (
+                       SELECT mm.name_ja
+                       FROM moves mm
+                       WHERE (
+                         lower(mm.name_en) = lower(gbm.move_name_raw)
+                         OR mm.name_ja = gbm.move_name_raw
+                         OR mm.slug = lower(replace(gbm.move_name_raw, ' ', '-'))
+                       )
+                         AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                       LIMIT 1
+                     ),
+                     m.name_ja
+                   ) AS name_ja,
+                   COALESCE(
+                     (
+                       SELECT mm.name_en
+                       FROM moves mm
+                       WHERE (
+                         lower(mm.name_en) = lower(gbm.move_name_raw)
+                         OR mm.name_ja = gbm.move_name_raw
+                         OR mm.slug = lower(replace(gbm.move_name_raw, ' ', '-'))
+                       )
+                         AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                       LIMIT 1
+                     ),
+                     m.name_en
+                   ) AS name_en,
+                   COALESCE(
+                     (
+                       SELECT mm.category
+                       FROM moves mm
+                       WHERE (
+                         lower(mm.name_en) = lower(gbm.move_name_raw)
+                         OR mm.name_ja = gbm.move_name_raw
+                         OR mm.slug = lower(replace(gbm.move_name_raw, ' ', '-'))
+                       )
+                         AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                       LIMIT 1
+                     ),
+                     m.category
+                   ) AS category,
+                   COALESCE(
+                     (
+                       SELECT mm.move_type
+                       FROM moves mm
+                       WHERE (
+                         lower(mm.name_en) = lower(gbm.move_name_raw)
+                         OR mm.name_ja = gbm.move_name_raw
+                         OR mm.slug = lower(replace(gbm.move_name_raw, ' ', '-'))
+                       )
+                         AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                       LIMIT 1
+                     ),
+                     m.move_type
+                   ) AS move_type,
+                   COALESCE(
+                     (
+                       SELECT mm.short_effect
+                       FROM moves mm
+                       WHERE (
+                         lower(mm.name_en) = lower(gbm.move_name_raw)
+                         OR mm.name_ja = gbm.move_name_raw
+                         OR mm.slug = lower(replace(gbm.move_name_raw, ' ', '-'))
+                       )
+                         AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                       LIMIT 1
+                     ),
+                     m.short_effect
+                   ) AS short_effect,
+                   t.name_ja AS move_type_ja
+            FROM guide_build_moves gbm
+            LEFT JOIN moves m ON m.id = gbm.move_id
+            LEFT JOIN types t ON t.slug = COALESCE(
+              (
+                SELECT mm.move_type
+                FROM moves mm
+                WHERE (
+                  lower(mm.name_en) = lower(gbm.move_name_raw)
+                  OR mm.name_ja = gbm.move_name_raw
+                  OR mm.slug = lower(replace(gbm.move_name_raw, ' ', '-'))
+                )
+                  AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                LIMIT 1
+              ),
+              m.move_type
+            )
+            WHERE gbm.guide_build_id IN (
+              SELECT id
+              FROM guide_builds
+              WHERE pokemon_form_id = ?
+                 OR lower(pokemon_name_raw) = lower(?)
+                 OR pokemon_name_raw = ?
+            )
+            ORDER BY gbm.guide_build_id ASC, gbm.display_order ASC
+            """,
+            (pokemon_form_id, pokemon["name_en"], pokemon["name_ja"]),
+        )
+        guide_moves_by_build: dict[int, list[dict[str, Any]]] = {}
+        for row in guide_build_moves:
+            guide_moves_by_build.setdefault(int(row["guide_build_id"]), []).append(move_payload(row))
+
+        guide_builds: list[dict[str, Any]] = []
+        seen_guide_build_ids: set[int] = set()
+        for row in guide_rows:
+            guide_build_id = int(row["guide_build_id"])
+            if guide_build_id in seen_guide_build_ids:
+                continue
+            seen_guide_build_ids.add(guide_build_id)
+            held_item_text = display_name(row["held_item_text"])
+            ability_text = display_name(row["ability_text"])
+            nature_text = display_name(row["nature_text"])
+            summary_parts = build_text_parts(row.get("stats_text"), row["summary_text"])
+            guide_builds.append(
+                {
+                    "build_id": guide_build_id,
+                    "title": display_name(row["build_name"]) or "育成論",
+                    "source_kind": "guide",
+                    "source_label": f"{source_label(str(row['source_url'] or ''))} 育成論",
+                    "source_url": row["source_url"],
+                    "updated_at": row["updated_at"],
+                    "held_item_text": held_item_text,
+                    "ability_text": ability_text,
+                    "ability_description": "",
+                    "nature_text": nature_text,
+                    "ev_spread_text": row["ev_spread_text"],
+                    "stats_text": summary_parts["stats_text"],
+                    "stat_points_text": compose_stat_points_text(
+                        stats_text=summary_parts["stats_text"],
+                        ev_spread_text=row["ev_spread_text"],
+                        nature_text=nature_text,
+                        base_stats=base_stats_map,
+                    ),
+                    "description_text": summary_parts["description_text"],
+                    "moves": guide_moves_by_build.get(guide_build_id, []),
+                    "summary_tags": [tag for tag in (held_item_text, ability_text, nature_text) if tag],
+                    "note": "Pokemon Champions の日本語育成記事から取得",
+                }
+            )
+        guide_builds = [build for build in guide_builds if guide_build_is_complete(build)]
+
+        snapshot_id = get_latest_snapshot_id(conn, format_code=BATTLE_SNAPSHOT_FORMAT_CODE)
+        meta_snapshot = (
+            _row_or_none(
+                conn.execute(
+                    "SELECT * FROM meta_snapshots WHERE id = ?",
+                    (snapshot_id,),
+                ).fetchone()
+            )
+            if snapshot_id is not None
+            else None
+        )
+
+        meta_builds: list[dict[str, Any]] = []
+        if snapshot_id is not None:
+            meta_items = fetchall_dicts(
+                conn,
+                """
+                SELECT i.name_ja, i.name_en, piu.usage_pct, piu.rank
+                FROM pokemon_item_usage piu
+                JOIN items i ON i.id = piu.item_id
+                WHERE piu.snapshot_id = ? AND piu.pokemon_form_id = ?
+                ORDER BY COALESCE(piu.rank, 9999), piu.usage_pct DESC
+                LIMIT 3
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            meta_abilities = fetchall_dicts(
+                conn,
+                """
+                SELECT a.name_ja, a.name_en, a.short_effect, pau.usage_pct, pau.rank
+                FROM pokemon_ability_usage pau
+                JOIN abilities a ON a.id = pau.ability_id
+                WHERE pau.snapshot_id = ? AND pau.pokemon_form_id = ?
+                ORDER BY COALESCE(pau.rank, 9999), pau.usage_pct DESC
+                LIMIT 3
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            meta_spreads = fetchall_dicts(
+                conn,
+                """
+                SELECT nature_text, ev_spread_text, usage_pct, rank
+                FROM pokemon_spread_usage
+                WHERE snapshot_id = ? AND pokemon_form_id = ?
+                ORDER BY COALESCE(rank, 9999), usage_pct DESC
+                LIMIT 3
+                """,
+                (snapshot_id, pokemon_form_id),
+            )
+            meta_moves = [
+                move_payload(row)
+                for row in fetchall_dicts(
+                    conn,
+                    """
+                    SELECT m.name_ja,
+                           m.name_en,
+                           pmu.usage_pct,
+                           pmu.rank,
+                           m.category,
+                           m.move_type,
+                           m.short_effect,
+                           t.name_ja AS move_type_ja
+                    FROM pokemon_move_usage pmu
+                    JOIN moves m ON m.id = pmu.move_id
+                    LEFT JOIN types t ON t.slug = m.move_type
+                    WHERE pmu.snapshot_id = ? AND pmu.pokemon_form_id = ?
+                    ORDER BY COALESCE(pmu.rank, 9999), pmu.usage_pct DESC
+                    LIMIT 6
+                    """,
+                    (snapshot_id, pokemon_form_id),
+                )
+            ]
+            move_sets = compose_meta_move_sets(meta_moves)
+
+            for idx in range(3):
+                item_row = pick_or_first(meta_items, idx)
+                ability_row = pick_or_first(meta_abilities, idx)
+                spread_row = pick_or_first(meta_spreads, idx)
+                moves = move_sets[idx] if idx < len(move_sets) else []
+                if not any((item_row, ability_row, spread_row, moves)):
+                    continue
+
+                held_item_text = display_name(
+                    (item_row or {}).get("name_ja") or (item_row or {}).get("name_en")
+                )
+                ability_text = display_name(
+                    (ability_row or {}).get("name_ja") or (ability_row or {}).get("name_en")
+                )
+                nature_text = display_name((spread_row or {}).get("nature_text"))
+                usage_hints = [
+                    text
+                    for text in (
+                        (
+                            f"持ち物 {item_row['usage_pct']}%"
+                            if item_row is not None and item_row.get("usage_pct") is not None
+                            else None
+                        ),
+                        (
+                            f"特性 {ability_row['usage_pct']}%"
+                            if ability_row is not None and ability_row.get("usage_pct") is not None
+                            else None
+                        ),
+                        (
+                            f"配分 {spread_row['usage_pct']}%"
+                            if spread_row is not None and spread_row.get("usage_pct") is not None
+                            else None
+                        ),
+                    )
+                    if text
+                ]
+                meta_builds.append(
+                    {
+                        "build_id": f"meta-{pokemon_form_id}-{idx}",
+                        "title": f"メタ傾向 {idx + 1}",
+                        "source_kind": "meta",
+                        "source_label": "Champions メタ",
+                        "source_url": (meta_snapshot or {}).get("source_url"),
+                        "updated_at": (meta_snapshot or {}).get("observed_at"),
+                        "held_item_text": held_item_text,
+                        "ability_text": ability_text,
+                        "ability_description": display_name((ability_row or {}).get("short_effect")),
+                        "nature_text": nature_text,
+                        "ev_spread_text": (spread_row or {}).get("ev_spread_text"),
+                        "stats_text": None,
+                        "stat_points_text": compose_stat_points_text(
+                            stats_text=None,
+                            ev_spread_text=(spread_row or {}).get("ev_spread_text"),
+                            nature_text=nature_text,
+                            base_stats=base_stats_map,
+                        ),
+                        "moves": moves,
+                        "summary_tags": [tag for tag in (held_item_text, ability_text, nature_text) if tag],
+                        "note": "Pikalytics championspreview の採用率上位から再構成",
+                        "usage_hints": usage_hints,
+                    }
+                )
+
+        builds = guide_builds[:3]
+        if len(builds) < 3:
+            builds.extend(meta_builds[: 3 - len(builds)])
+
+        return {
+            "pokemon": {
+                "id": int(pokemon["id"]),
+                "name_ja": pokemon["name_ja"],
+                "name_en": pokemon["name_en"],
+                "national_dex_no": pokemon["national_dex_no"],
+                "detail_url": f"/pokemon/{pokemon['id']}",
+                "types": [
+                    {
+                        "slug": pokemon["type1"],
+                        "label": pokemon["type1_ja"],
+                        "icon_path": type_icon_path(pokemon["type1"]),
+                    },
+                    *(
+                        [
+                            {
+                                "slug": pokemon["type2"],
+                                "label": pokemon["type2_ja"],
+                                "icon_path": type_icon_path(pokemon["type2"]),
+                            }
+                        ]
+                        if pokemon["type2"]
+                        else []
+                    ),
+                ],
+                "base_stats": [
+                    {"label": "HP", "value": pokemon["base_hp"]},
+                    {"label": "A", "value": pokemon["base_atk"]},
+                    {"label": "B", "value": pokemon["base_def"]},
+                    {"label": "C", "value": pokemon["base_spa"]},
+                    {"label": "D", "value": pokemon["base_spd"]},
+                    {"label": "S", "value": pokemon["base_spe"]},
+                ],
+            },
+            "abilities": [
+                {
+                    "name": display_name(row["name_ja"] or row["name_en"]),
+                    "slot": SLOT_LABELS.get(str(row["slot"]), str(row["slot"])),
+                    "description": display_name(row.get("short_effect")),
+                }
+                for row in abilities
+            ],
+            "weakness_groups": weakness_groups,
+            "builds": builds,
+            "empty_message": (
+                None
+                if builds
+                else "Pokemon Champions 用の育成論・メタがまだローカル DB にありません。"
+            ),
+            "data_sources": {
+                "has_guides": bool(guide_builds),
+                "has_meta": snapshot_id is not None and bool(meta_builds),
+                "snapshot_observed_at": (meta_snapshot or {}).get("observed_at"),
+            },
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    db_path = get_db_path()
+    conn = db_connect()
+    try:
+        pokemon_count = conn.execute("SELECT COUNT(*) AS c FROM pokemon_forms").fetchone()["c"]
+        snapshot_count = conn.execute("SELECT COUNT(*) AS c FROM meta_snapshots").fetchone()["c"]
+        guide_count = conn.execute("SELECT COUNT(*) AS c FROM guide_articles").fetchone()["c"]
+        team_count = conn.execute("SELECT COUNT(*) AS c FROM team_builds").fetchone()["c"]
+        review_count = conn.execute(
+            "SELECT COUNT(*) AS c FROM team_build_documents WHERE document_type = 'battle_review'"
+        ).fetchone()["c"]
+        note_count = conn.execute(
+            "SELECT COUNT(*) AS c FROM team_build_documents WHERE document_type IN ('cumulative_notes', 'matchup_memo', 'note')"
+        ).fetchone()["c"]
+    finally:
+        conn.close()
+    return {
+        "ok": True,
+        "db_path": str(db_path),
+        "counts": {
+            "pokemon_forms": pokemon_count,
+            "meta_snapshots": snapshot_count,
+            "guide_articles": guide_count,
+            "team_builds": team_count,
+            "battle_reviews": review_count,
+            "team_notes": note_count,
+        },
+    }
+
+
+@app.get("/api/search")
+def api_search(q: str = Query("", min_length=0), limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
+    conn = db_connect()
+    try:
+        results = list_pokemon_search_results(conn, q, limit=limit) if q.strip() else []
+        return {"query": q, "results": results}
+    finally:
+        conn.close()
+
+
+@app.get("/api/suggest")
+def api_suggest(q: str = Query("", min_length=0), limit: int = Query(8, ge=1, le=20)) -> dict[str, Any]:
+    conn = db_connect()
+    try:
+        results = list_pokemon_name_prefix_results(conn, q, limit=limit) if q.strip() else []
+        return {"query": q, "results": results}
+    finally:
+        conn.close()
+
+
+@app.get("/api/battle-pokemon/{identifier}")
+def api_battle_pokemon(identifier: str) -> dict[str, Any]:
+    return get_battle_pokemon_payload(identifier)
+
+
+@app.get("/api/pokemon/{identifier}")
+def api_pokemon(identifier: str, format_code: str | None = None) -> dict[str, Any]:
+    return get_pokemon_payload(identifier, format_code=format_code)
+
+
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request):
+    conn = db_connect()
+    try:
+        counts = {
+            "team_builds": conn.execute("SELECT COUNT(*) AS c FROM team_builds").fetchone()["c"],
+            "battle_reviews": conn.execute(
+                "SELECT COUNT(*) AS c FROM team_build_documents WHERE document_type = 'battle_review'"
+            ).fetchone()["c"],
+            "team_notes": conn.execute(
+                "SELECT COUNT(*) AS c FROM team_build_documents WHERE document_type IN ('cumulative_notes', 'matchup_memo', 'note')"
+            ).fetchone()["c"],
+            "pokemon_forms": conn.execute("SELECT COUNT(*) AS c FROM pokemon_forms").fetchone()["c"],
+            "guide_articles": conn.execute("SELECT COUNT(*) AS c FROM guide_articles").fetchone()["c"],
+            "meta_snapshots": conn.execute("SELECT COUNT(*) AS c FROM meta_snapshots").fetchone()["c"],
+        }
+        teams = list_team_builds(conn)
+        recent_reviews = list_recent_team_documents(conn, document_type="battle_review", limit=6)
+    finally:
+        conn.close()
+    return templates.TemplateResponse(
+        request=request,
+        name="battle.html",
+        context={
+            "title": BOARD_TITLE,
+            "counts": counts,
+            "teams": teams,
+            "recent_reviews": recent_reviews,
+        },
+    )
+
+
+@app.get("/teams", response_class=HTMLResponse)
+def teams_index(request: Request):
+    return index(request)
+
+
+@app.get("/battle", response_class=HTMLResponse)
+def battle_view(request: Request):
+    conn = db_connect()
+    try:
+        counts = {
+            "pokemon_forms": conn.execute("SELECT COUNT(*) AS c FROM pokemon_forms").fetchone()["c"],
+            "guide_builds": conn.execute("SELECT COUNT(*) AS c FROM guide_builds").fetchone()["c"],
+            "meta_snapshots": conn.execute("SELECT COUNT(*) AS c FROM meta_snapshots").fetchone()["c"],
+        }
+    finally:
+        conn.close()
+    return templates.TemplateResponse(
+        request=request,
+        name="battle_view.html",
+        context={
+            "title": BATTLE_VIEW_TITLE,
+            "counts": counts,
+            "body_class": "battle-body",
+        },
+    )
+
+
+@app.get("/lookup", response_class=HTMLResponse)
+def lookup(request: Request, q: str = ""):
+    conn = db_connect()
+    try:
+        results = list_pokemon_search_results(conn, q, limit=20) if q.strip() else []
+        counts = {
+            "pokemon_forms": conn.execute("SELECT COUNT(*) AS c FROM pokemon_forms").fetchone()["c"],
+            "meta_snapshots": conn.execute("SELECT COUNT(*) AS c FROM meta_snapshots").fetchone()["c"],
+            "guide_articles": conn.execute("SELECT COUNT(*) AS c FROM guide_articles").fetchone()["c"],
+        }
+    finally:
+        conn.close()
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "title": APP_TITLE,
+            "query": q,
+            "results": results,
+            "counts": counts,
+        },
+    )
+
+
+@app.get("/teams/{team_slug}", response_class=HTMLResponse)
+def team_detail(request: Request, team_slug: str):
+    conn = db_connect()
+    try:
+        team = get_team_build(conn, team_slug)
+        if team is None:
+            raise HTTPException(status_code=404, detail="構築が見つかりません")
+        members = list_team_build_members(conn, int(team["id"]))
+        documents = list_team_build_documents(conn, int(team["id"]))
+    finally:
+        conn.close()
+
+    battle_reviews = [doc for doc in documents if doc["document_type"] == "battle_review"]
+    note_documents = [
+        doc for doc in documents if doc["document_type"] in {"cumulative_notes", "matchup_memo", "note"}
+    ]
+    recurring_issues = dedupe_highlights(
+        [
+            *[item for doc in note_documents for item in doc["issues"]],
+            *[item for doc in battle_reviews[:3] for item in doc["issues"]],
+        ],
+        limit=6,
+    )
+    improvement_notes = dedupe_highlights(
+        [
+            *[item for doc in note_documents for item in doc["improvements"]],
+            *[item for doc in battle_reviews[:3] for item in doc["improvements"]],
+        ],
+        limit=6,
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="team_detail.html",
+        context={
+            "title": team["name"],
+            "team": team,
+            "members": members,
+            "battle_reviews": battle_reviews,
+            "note_documents": note_documents,
+            "recurring_issues": recurring_issues,
+            "improvement_notes": improvement_notes,
+        },
+    )
+
+
+@app.get("/teams/{team_slug}/documents/{document_slug}", response_class=HTMLResponse)
+def team_document_detail(request: Request, team_slug: str, document_slug: str):
+    conn = db_connect()
+    try:
+        team = get_team_build(conn, team_slug)
+        if team is None:
+            raise HTTPException(status_code=404, detail="構築が見つかりません")
+        document = get_team_build_document(conn, int(team["id"]), document_slug)
+        if document is None:
+            raise HTTPException(status_code=404, detail="ドキュメントが見つかりません")
+    finally:
+        conn.close()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="team_document_detail.html",
+        context={
+            "title": document["title"],
+            "team": team,
+            "document": document,
+        },
+    )
+
+
+@app.get("/pokemon/{identifier}", response_class=HTMLResponse)
+def pokemon_detail(request: Request, identifier: str, format_code: str | None = None):
+    payload = get_pokemon_payload(identifier, format_code=format_code)
+    return templates.TemplateResponse(
+        request=request,
+        name="pokemon_detail.html",
+        context={
+            "title": payload["pokemon"]["name_ja"],
+            "payload": payload,
+            "format_code": format_code,
+        },
+    )
+
+
+@app.get("/guides/{guide_article_id}", response_class=HTMLResponse)
+def guide_detail(request: Request, guide_article_id: int):
+    payload = get_guide_payload(guide_article_id)
+    article = payload["article"]
+    title_name = article["name_ja"] or article["pokemon_name_raw"]
+    return templates.TemplateResponse(
+        request=request,
+        name="guide_detail.html",
+        context={
+            "title": f"{title_name} のローカルガイド",
+            "payload": payload,
+        },
+    )

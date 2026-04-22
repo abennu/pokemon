@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <div class="title-row">
+    <div>
+      <h1>{{ document.title }}</h1>
+      <p class="muted">
+        <a href="{{ url_for('team_detail', team_slug=team.slug) }}">{{ team.name }}</a>
+        / {{ document_type_label(document.document_type) }}
+        {% if document.battle_at %} / {{ document.battle_at }}{% endif %}
+      </p>
+    </div>
+    <a class="badge link-badge" href="{{ workspace_asset_url(document.source_path) }}" target="_blank" rel="noopener noreferrer">元Markdown</a>
+  </div>
+  {% if document.summary_text %}
+    <p>{{ render_inline_markdown(document.summary_text) }}</p>
+  {% endif %}
+  {% if document.battle_duration_text or document.opponent_label or document.review_frame_path %}
+    <div class="meta-row">
+      {% if document.battle_duration_text %}<span>動画長 {{ document.battle_duration_text }}</span>{% endif %}
+      {% if document.opponent_label %}<span>対象 {{ document.opponent_label }}</span>{% endif %}
+      {% if document.review_frame_path %}<span>確認用フレーム {{ document.review_frame_path }}</span>{% endif %}
+    </div>
+  {% endif %}
+  {% if document.assets %}
+    <div class="pill-list top-gap-tight">
+      {% for asset in document.assets %}
+        <a class="pill" href="{{ workspace_asset_url(asset.asset_path) }}" target="_blank" rel="noopener noreferrer">{{ asset.label or asset.asset_type }}</a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+
+{% if document.issues or document.improvements %}
+<div class="grid two">
+  {% if document.issues %}
+  <section class="card">
+    <h2>問題点</h2>
+    <div class="insight-list">
+      {% for item in document.issues %}
+      <article class="insight-item">
+        <h3>{{ render_inline_markdown(item.title) }}</h3>
+        <p>{{ render_inline_markdown(item.body) }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+  {% if document.improvements %}
+  <section class="card">
+    <h2>改善点</h2>
+    <div class="insight-list">
+      {% for item in document.improvements %}
+      <article class="insight-item">
+        <h3>{{ render_inline_markdown(item.title) }}</h3>
+        <p>{{ render_inline_markdown(item.body) }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if document.outline %}
+  {% for section in document.outline %}
+  <section class="card">
+    <h2>{{ render_inline_markdown(section.title) }}</h2>
+    {% if section.body %}
+      <div class="preformatted">{{ render_preformatted_markdown(section.body) }}</div>
+    {% endif %}
+    {% if section.children %}
+      <div class="subsection-stack">
+        {% for child in section.children %}
+        <article class="sub-card">
+          <h3>{{ render_inline_markdown(child.title) }}</h3>
+          {% if child.body %}
+            <div class="preformatted compact-text">{{ render_preformatted_markdown(child.body) }}</div>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+{% else %}
+<section class="card">
+  <h2>本文</h2>
+  <div class="preformatted">{{ render_preformatted_markdown(document.raw_markdown) }}</div>
+</section>
+{% endif %}
+{% endblock %}

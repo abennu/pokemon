@@ -1,0 +1,6 @@
+.venv/
+.venv-py38/
+__pycache__/
+*.pyc
+.cache/
+data/*.db

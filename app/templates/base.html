@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/styles.css') }}">
+</head>
+<body class="{{ body_class or '' }}">
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="{{ url_for('index') }}">ポケモンチャンピオンズ ローカルDB</a>
+      <nav class="header-nav">
+        <a href="{{ url_for('index') }}">構築ボード</a>
+        <a href="{{ url_for('battle_view') }}">対戦ビュー</a>
+        <a href="{{ url_for('lookup') }}">検索</a>
+        <a href="{{ url_for('health') }}">ヘルス</a>
+        <a href="/docs">API ドキュメント</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero card">
+  <div class="title-row">
+    <div>
+      <h1>構築ボード</h1>
+      <p>ローカルにある自分の構築、対戦レビュー、累積課題、対面メモをまとめて確認できます。</p>
+    </div>
+    <a class="badge link-badge" href="{{ url_for('lookup') }}">ポケモン検索へ</a>
+  </div>
+  <div class="stats-grid dashboard-stats">
+    <div><strong>{{ counts.team_builds }}</strong><span>登録構築</span></div>
+    <div><strong>{{ counts.battle_reviews }}</strong><span>バトルレビュー</span></div>
+    <div><strong>{{ counts.team_notes }}</strong><span>メモ類</span></div>
+    <div><strong>{{ counts.pokemon_forms }}</strong><span>ポケモン図鑑</span></div>
+    <div><strong>{{ counts.guide_articles }}</strong><span>外部ガイド</span></div>
+    <div><strong>{{ counts.meta_snapshots }}</strong><span>メタスナップショット</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="title-row">
+    <h2>登録済み構築</h2>
+    <span class="muted">各構築ごとにメンバー、改善点、レビューを保持しています。</span>
+  </div>
+  {% if teams %}
+    <div class="team-grid">
+      {% for team in teams %}
+      <article class="sub-card team-card">
+        <div class="title-row">
+          <h3><a href="{{ url_for('team_detail', team_slug=team.slug) }}">{{ team.name }}</a></h3>
+          <span class="badge">{{ team.member_count }}体</span>
+        </div>
+        {% if team.summary_text %}
+          <p class="preformatted compact-text">{{ render_preformatted_markdown(team.summary_text) }}</p>
+        {% else %}
+          <p class="muted">README から構築概要をまだ取り込めていません。</p>
+        {% endif %}
+        <div class="meta-row">
+          <span>{{ team.battle_review_count }}件のレビュー</span>
+          <span>{{ team.note_count }}件のメモ</span>
+          {% if team.latest_battle_at %}<span>最新 {{ team.latest_battle_at }}</span>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>構築フォルダがまだ見つかっていません。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="title-row">
+    <h2>最近のバトルレビュー</h2>
+    <span class="muted">最新の反省点と改善点をすぐ見返せます。</span>
+  </div>
+  {% if recent_reviews %}
+    <div class="document-list">
+      {% for document in recent_reviews %}
+      <article class="sub-card">
+        <div class="title-row">
+          <div>
+            <h3><a href="{{ url_for('team_document_detail', team_slug=document.team_slug, document_slug=document.slug) }}">{{ document.title }}</a></h3>
+            <p class="muted">{{ document.team_name }}{% if document.battle_at %} / {{ document.battle_at }}{% endif %}</p>
+          </div>
+          <span class="badge">{{ document_type_label(document.document_type) }}</span>
+        </div>
+        {% if document.summary_text %}
+          <p>{{ render_inline_markdown(document.summary_text) }}</p>
+        {% endif %}
+        {% if document.issues %}
+          <div class="pill-list">
+            {% for item in document.issues[:2] %}
+              <span class="pill pill--warn">{{ render_inline_markdown(item.title) }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% if document.improvements %}
+          <div class="pill-list top-gap-tight">
+            {% for item in document.improvements[:2] %}
+              <span class="pill pill--ok">{{ render_inline_markdown(item.title) }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>レビューがまだ取り込まれていません。</p>
+  {% endif %}
+</section>
+{% endblock %}

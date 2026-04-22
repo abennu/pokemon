@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-label="変化">
+  <circle cx="12" cy="12" r="10" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.5"/>
+  <path d="M12 6l1.4 3.2L17 10.6l-2.9 2.2 1 3.6-3.1-1.8-3.1 1.8 1-3.6L7 10.6l3.6-1.4z" fill="#374151"/>
+</svg>
