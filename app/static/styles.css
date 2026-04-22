@@ -634,8 +634,8 @@ pre {
   padding: 4px 0 0;
 }
 .battle-build + .battle-build {
-  margin-top: 22px;
-  padding-top: 22px;
+  margin-top: 16px;
+  padding-top: 16px;
   border-top: 1px solid #d4d4d8;
 }
 .battle-build__heading {
@@ -663,9 +663,10 @@ pre {
 .battle-build__summary-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-top: 10px;
-  font-size: 16px;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.2;
   color: #202020;
 }
 .battle-build__ability {
@@ -674,11 +675,11 @@ pre {
   text-underline-offset: 4px;
 }
 .battle-build__stats {
-  margin: 10px 0 0;
-  text-align: center;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1.45;
+  margin: 6px 0 0;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.18;
   color: #111111;
 }
 .battle-build__ev {
@@ -690,13 +691,13 @@ pre {
 .battle-move-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 18px;
-  margin-top: 14px;
+  gap: 8px 16px;
+  margin-top: 10px;
 }
 .battle-move {
   position: relative;
   display: grid;
-  grid-template-columns: 88px 52px minmax(0, 1fr);
+  grid-template-columns: 88px 26px minmax(0, 1fr);
   gap: 10px;
   align-items: center;
   min-width: 0;
@@ -713,8 +714,8 @@ pre {
   background: transparent;
 }
 .battle-move__category {
-  width: 52px;
-  height: 28px;
+  width: 26px;
+  height: 17px;
   object-fit: contain;
   object-position: left center;
   display: block;
@@ -817,7 +818,7 @@ pre {
   .battle-build__summary-row span + span { display: block; margin-top: 6px; }
   .battle-build__stats,
   .battle-build__ev { text-align: left; }
-  .battle-move { grid-template-columns: 88px 52px minmax(0, 1fr); }
+  .battle-move { grid-template-columns: 88px 26px minmax(0, 1fr); }
   .grid.two,
   .grid.three,
   .stats-grid,
