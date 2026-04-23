@@ -27,6 +27,10 @@ DISCOVERY_URLS = {
     "altema": "https://altema.jp/pokemonchampions/",
 }
 
+GAMEWITH_EXTRA_ARTICLE_URLS = {
+    "スターミー": "https://gamewith.jp/pokemon-champions/557345",
+}
+
 SOURCE_PARSERS = {
     "gamewith": parse_gamewith_article,
     "game8": parse_game8_article,
@@ -228,6 +232,9 @@ def discover_gamewith_articles(client: CachedHttpClient, local_names_ja: set[str
             continue
         article_url = urljoin(response.url, str(anchor["href"])).split("#", 1)[0]
         discovered.setdefault(article_url, pokemon_name)
+    for pokemon_name, article_url in GAMEWITH_EXTRA_ARTICLE_URLS.items():
+        if pokemon_name in local_names_ja:
+            discovered.setdefault(article_url, pokemon_name)
     return discovered, response
 
 

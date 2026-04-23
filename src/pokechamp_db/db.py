@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
 
-from .slug import normalize_text
+from .slug import build_form_aliases, normalize_text
 
 TYPE_NAMES = [
     ("normal", "ノーマル", "Normal"),
@@ -53,6 +54,7 @@ SOURCE_ROWS = [
     ("official-home", "Pokémon HOME Official", "https://home.pokemon.com/en-us/move/", "official", 1440, "連携制約・来訪用"),
     ("pokeapi", "PokéAPI", "https://pokeapi.co/docs/v2", "api", 10080, "静的ポケモン/技/特性データ用"),
     ("pikalytics", "Pikalytics", "https://www.pikalytics.com/", "meta", 180, "メタ統計用"),
+    ("jp-meta-composite", "Japanese Meta Composite", "https://gamewith.jp/pokemon-champions/", "meta", 720, "日本語ランキングソースの合成 top100 用"),
     ("gamewith", "GameWith Pokémon Champions", "https://gamewith.jp/pokemon-champions", "guide", 1440, "育成論/ビルド用"),
     ("game8", "Game8 Pokémon Champions", "https://game8.co/games/Pokemon-Champions", "guide", 1440, "育成論/ビルド用"),
     ("altema", "アルテマ Pokémon Champions", "https://altema.jp/pokemonchampions", "guide", 1440, "育成論/ビルド用"),
@@ -277,6 +279,102 @@ def rebuild_pokemon_search_document(conn: sqlite3.Connection, pokemon_form_id: i
     )
 
 
+_JAPANESE_TEXT_RE = re.compile(r"[ぁ-んァ-ヶ一-龠]")
+
+
+def _has_japanese_text(value: Any) -> bool:
+    return bool(_JAPANESE_TEXT_RE.search(str(value or "")))
+
+
+def _load_alias_rows_by_form(
+    conn: sqlite3.Connection,
+    pokemon_form_ids: list[int],
+) -> dict[int, list[dict[str, Any]]]:
+    if not pokemon_form_ids:
+        return {}
+    placeholders = ",".join("?" for _ in pokemon_form_ids)
+    rows = conn.execute(
+        f"""
+        SELECT pokemon_form_id, alias_text, alias_source
+        FROM pokemon_aliases
+        WHERE pokemon_form_id IN ({placeholders})
+        ORDER BY CASE alias_source
+                   WHEN 'manual' THEN 1
+                   WHEN 'pokeapi' THEN 2
+                   WHEN 'form' THEN 3
+                   ELSE 9
+                 END ASC,
+                 alias_text ASC
+        """,
+        tuple(pokemon_form_ids),
+    ).fetchall()
+    aliases_by_form: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        aliases_by_form.setdefault(int(row["pokemon_form_id"]), []).append(dict(row))
+    return aliases_by_form
+
+
+def preferred_display_name_ja(
+    row: dict[str, Any] | sqlite3.Row,
+    alias_rows: list[dict[str, Any]] | None = None,
+    matched_alias: str | None = None,
+) -> str:
+    row_dict = dict(row)
+    base_name = str(row_dict.get("name_ja") or row_dict.get("name_en") or "").strip()
+    form_slug = str(row_dict.get("form_slug") or "").strip()
+    if not form_slug:
+        return base_name
+
+    base_name_normalized = normalize_text(base_name)
+    generated_aliases = build_form_aliases(
+        str(row_dict.get("name_ja") or ""),
+        str(row_dict.get("name_en") or ""),
+        form_slug,
+    )
+
+    preferred_generated: list[str] = []
+    generic_generated: list[str] = []
+    generic_fallback_normalized = normalize_text(f"{row_dict.get('name_ja') or ''}({form_slug})")
+    for alias in generated_aliases:
+        normalized = normalize_text(alias)
+        if not normalized or normalized == base_name_normalized or not _has_japanese_text(alias):
+            continue
+        if normalized == generic_fallback_normalized:
+            generic_generated.append(alias)
+        else:
+            preferred_generated.append(alias)
+
+    if preferred_generated:
+        return preferred_generated[0]
+
+    candidates: list[str] = []
+    if matched_alias:
+        candidates.append(str(matched_alias).strip())
+    for alias_row in alias_rows or []:
+        candidates.append(str(alias_row.get("alias_text") or "").strip())
+    candidates.extend(generic_generated)
+
+    seen: set[str] = set()
+    ranked: list[tuple[tuple[int, int, int, str], str]] = []
+    for candidate in candidates:
+        normalized = normalize_text(candidate)
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        if normalized == base_name_normalized:
+            continue
+        if not _has_japanese_text(candidate):
+            continue
+        latin_count = sum(1 for ch in candidate if "a" <= ch.lower() <= "z")
+        ranked.append(((latin_count, len(candidate), 0 if candidate.startswith("メガ") else 1, candidate), candidate))
+
+    if ranked:
+        ranked.sort(key=lambda item: item[0])
+        return ranked[0][1]
+
+    return base_name
+
+
 def find_pokemon_form_id(conn: sqlite3.Connection, query: str) -> int | None:
     q = (query or "").strip()
     if not q:
@@ -391,7 +489,14 @@ def list_pokemon_search_results(conn: sqlite3.Connection, query: str, limit: int
         """,
         (qn, q, q, q, q, q, qn, q, q, q, q, q, limit),
     ).fetchall()
-    return [dict(r) for r in rows]
+    results = [dict(r) for r in rows]
+    aliases_by_form = _load_alias_rows_by_form(conn, [int(row["id"]) for row in results])
+    for row in results:
+        row["display_name_ja"] = preferred_display_name_ja(
+            row,
+            alias_rows=aliases_by_form.get(int(row["id"]), []),
+        )
+    return results
 
 
 def list_pokemon_name_prefix_results(conn: sqlite3.Connection, query: str, limit: int = 8) -> list[dict[str, Any]]:
@@ -416,27 +521,46 @@ def list_pokemon_name_prefix_results(conn: sqlite3.Connection, query: str, limit
         LEFT JOIN types t2 ON t2.slug = pf.type2
         """
     ).fetchall()
+    aliases_by_form = _load_alias_rows_by_form(conn, [int(row["id"]) for row in rows])
 
     matched: list[dict[str, Any]] = []
     for row in rows:
         row_dict = dict(row)
         name_ja_normalized = normalize_text(str(row_dict["name_ja"] or ""))
         name_en_normalized = normalize_text(str(row_dict["name_en"] or ""))
+        alias_rows = aliases_by_form.get(int(row_dict["id"]), [])
 
         score: int | None = None
-        if name_ja_normalized == qn:
-            score = 0
-        elif name_ja_normalized.startswith(qn):
+        matched_alias = ""
+        for alias_row in alias_rows:
+            alias_text = str(alias_row.get("alias_text") or "").strip()
+            alias_normalized = normalize_text(alias_text)
+            if alias_normalized == qn:
+                score = 0
+                matched_alias = alias_text
+                break
+            if score is None and alias_normalized.startswith(qn):
+                score = 2
+                matched_alias = alias_text
+
+        if name_ja_normalized == qn and (score is None or score > 1):
             score = 1
-        elif name_en_normalized == qn:
-            score = 2
-        elif name_en_normalized.startswith(qn):
+        elif name_ja_normalized.startswith(qn) and (score is None or score > 3):
             score = 3
+        elif name_en_normalized == qn and (score is None or score > 4):
+            score = 4
+        elif name_en_normalized.startswith(qn) and (score is None or score > 5):
+            score = 5
 
         if score is None:
             continue
 
         row_dict["score"] = score
+        row_dict["display_name_ja"] = preferred_display_name_ja(
+            row_dict,
+            alias_rows=alias_rows,
+            matched_alias=matched_alias or None,
+        )
         matched.append(row_dict)
 
     matched.sort(

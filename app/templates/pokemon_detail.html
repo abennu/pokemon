@@ -4,7 +4,7 @@
 <section class="card">
   <div class="title-row">
     <div>
-      <h1>{{ p.name_ja }}</h1>
+      <h1>{{ p.display_name_ja or p.name_ja }}</h1>
       <p class="muted">全国図鑑 #{{ p.national_dex_no or '?' }}</p>
       <div class="type-badge-row top-gap-tight">
         <span class="type-badge type-badge--large">

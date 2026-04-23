@@ -21,7 +21,6 @@ body.battle-body {
   background: #ececec;
   font-family: "Hiragino Sans", "Yu Gothic", "YuGothic", sans-serif;
 }
-body.battle-body .site-header { display: none; }
 body.battle-body main.container {
   max-width: 1280px;
   padding: 12px 20px 32px;
@@ -682,6 +681,11 @@ pre {
   text-decoration: underline dotted;
   text-underline-offset: 4px;
 }
+.battle-build__item {
+  position: relative;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
 .battle-build__stats {
   margin: 3px 0 0;
   text-align: left;
@@ -735,6 +739,17 @@ pre {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.battle-move__name-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.battle-move__damage {
+  color: #6b7280;
+  font-size: 11px;
+  white-space: nowrap;
+}
 .battle-sheet__empty,
 .battle-sheet__loading,
 .battle-sheet__error-title {
@@ -757,10 +772,13 @@ pre {
   font-size: 24px;
   line-height: 1.1;
 }
+.battle-build__item[data-tooltip],
 .battle-build__ability[data-tooltip],
 .battle-move[data-tooltip] {
   cursor: help;
 }
+.battle-build__item[data-tooltip]::after,
+.battle-build__item[data-tooltip]::before,
 .battle-build__ability[data-tooltip]::after,
 .battle-build__ability[data-tooltip]::before,
 .battle-move[data-tooltip]::after,
@@ -769,6 +787,7 @@ pre {
   pointer-events: none;
   transition: opacity 0.14s ease;
 }
+.battle-build__item[data-tooltip]::after,
 .battle-build__ability[data-tooltip]::after,
 .battle-move[data-tooltip]::after {
   content: attr(data-tooltip);
@@ -787,6 +806,7 @@ pre {
   white-space: normal;
   box-shadow: 6px 6px 0 rgba(32, 32, 32, 0.12);
 }
+.battle-build__item[data-tooltip]::before,
 .battle-build__ability[data-tooltip]::before,
 .battle-move[data-tooltip]::before {
   content: "";
@@ -797,6 +817,10 @@ pre {
   border: 8px solid transparent;
   border-top-color: #202020;
 }
+.battle-build__item[data-tooltip]:hover::after,
+.battle-build__item[data-tooltip]:hover::before,
+.battle-build__item[data-tooltip]:focus::after,
+.battle-build__item[data-tooltip]:focus::before,
 .battle-build__ability[data-tooltip]:hover::after,
 .battle-build__ability[data-tooltip]:hover::before,
 .battle-build__ability[data-tooltip]:focus::after,

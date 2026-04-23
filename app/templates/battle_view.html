@@ -246,7 +246,7 @@
               role="option"
               aria-selected="false"
             >
-              <span class="search-suggest__name">${escapeHtml(row.name_ja)}</span>
+              <span class="search-suggest__name">${escapeHtml(row.display_name_ja ?? row.name_ja)}</span>
               <span class="search-suggest__meta">${escapeHtml(row.name_en ?? "")}</span>
             </button>
           </li>
@@ -301,9 +301,27 @@
     return String(matched?.description ?? "").trim();
   };
 
+  const formatMultiplierLabel = (value) => {
+    const multiplier = Number(value);
+    if (!Number.isFinite(multiplier)) {
+      return String(value ?? "");
+    }
+    if (multiplier === 0) {
+      return "無効";
+    }
+    if (multiplier >= 1) {
+      return `${multiplier}x`;
+    }
+    const denominator = Math.round(1 / multiplier);
+    if (Math.abs(multiplier - 1 / denominator) < 0.0001) {
+      return `1/${denominator}`;
+    }
+    return String(multiplier);
+  };
+
   const renderWeaknessGroups = (groups) => {
     if (!groups?.length) {
-      return '<p class="battle-sheet__empty">弱点データなし</p>';
+      return '<p class="battle-sheet__empty">相性データなし</p>';
     }
     return `
       <ul class="battle-sheet__weakness-list">
@@ -321,7 +339,7 @@
               .join("");
             return `
               <li class="battle-sheet__weakness-line">
-                <span class="battle-sheet__weakness-multiplier">${escapeHtml(String(group.multiplier))}x</span>
+                <span class="battle-sheet__weakness-multiplier">${escapeHtml(formatMultiplierLabel(group.multiplier))}</span>
                 <span class="battle-sheet__weakness-types">${icons || "-"}</span>
               </li>
             `;
@@ -351,7 +369,10 @@
                   src="${escapeHtml(move.category_icon_path)}"
                   alt="${escapeHtml(move.category_label ?? "")}"
                 >
-                <span class="battle-move__name">${escapeHtml(move.name ?? "-")}</span>
+                <span class="battle-move__name-row">
+                  <span class="battle-move__name">${escapeHtml(move.name ?? "-")}</span>
+                  ${move?.damage_text ? `<span class="battle-move__damage">${escapeHtml(move.damage_text)}</span>` : ""}
+                </span>
               </div>
             `;
           })
@@ -363,7 +384,10 @@
   const renderBuild = (build, index, abilities) => {
     const sourceLabel = String(build?.source_label ?? "").replace(/\s*育成論$/, "").trim();
     const abilityDescription = resolveAbilityDescription(build, abilities);
-    const heldItemText = displayText(build?.held_item_text, "持ち物不明");
+    const heldItemDescription = String(build?.held_item_description ?? "").trim();
+    const heldItemText = build?.held_item_text
+      ? `<span class="battle-build__item"${tooltipAttrs(heldItemDescription)}>${escapeHtml(build.held_item_text)}</span>`
+      : "持ち物不明";
     const natureText = displayText(build?.nature_text, "性格不明");
     const abilityText = build?.ability_text
       ? `<span class="battle-build__ability"${tooltipAttrs(abilityDescription)}>${escapeHtml(build.ability_text)}</span>`
@@ -445,7 +469,7 @@
     article.innerHTML = `
       <div class="battle-sheet__layout">
         <aside class="battle-sheet__pokemon">
-          <h2 class="battle-sheet__name">${escapeHtml(pokemon.name_ja ?? "-")}</h2>
+          <h2 class="battle-sheet__name">${escapeHtml(pokemon.display_name_ja ?? pokemon.name_ja ?? "-")}</h2>
           <div class="battle-sheet__types">${typeIcons || '<span class="battle-sheet__type-fallback">-</span>'}</div>
           ${renderWeaknessGroups(payload.weakness_groups ?? [])}
         </aside>
@@ -518,7 +542,7 @@
       if (currentIndex >= 0) {
         boardEntries[currentIndex] = {
           id: entry.id,
-          name_ja: String(payload.pokemon?.name_ja ?? entry.name_ja ?? "").trim(),
+          name_ja: String(payload.pokemon?.display_name_ja ?? payload.pokemon?.name_ja ?? entry.name_ja ?? "").trim(),
         };
         persistBoard();
       }
@@ -535,7 +559,7 @@
   const addPokemon = async (row) => {
     const entry = {
       id: String(row?.id ?? "").trim(),
-      name_ja: String(row?.name_ja ?? "").trim(),
+      name_ja: String(row?.display_name_ja ?? row?.name_ja ?? "").trim(),
     };
     if (!entry.id) {
       return;

@@ -346,6 +346,39 @@ CREATE TABLE IF NOT EXISTS guide_articles (
   FOREIGN KEY (pokemon_form_id) REFERENCES pokemon_forms(id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS ranking_snapshots (
+  id INTEGER PRIMARY KEY,
+  source_id INTEGER NOT NULL,
+  ranking_code TEXT NOT NULL,
+  ranking_label TEXT NOT NULL,
+  battle_type TEXT,
+  observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  source_last_updated_at TEXT,
+  source_url TEXT,
+  notes TEXT,
+  FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_ranking_snapshots_code_time
+  ON ranking_snapshots(ranking_code, observed_at DESC);
+
+CREATE TABLE IF NOT EXISTS ranking_snapshot_entries (
+  snapshot_id INTEGER NOT NULL,
+  rank INTEGER NOT NULL,
+  pokemon_form_id INTEGER,
+  pokemon_name_raw TEXT NOT NULL,
+  display_name TEXT,
+  usage_pct REAL,
+  tier_label TEXT,
+  detail_json TEXT,
+  PRIMARY KEY (snapshot_id, rank),
+  FOREIGN KEY (snapshot_id) REFERENCES ranking_snapshots(id) ON DELETE CASCADE,
+  FOREIGN KEY (pokemon_form_id) REFERENCES pokemon_forms(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ranking_entries_pokemon
+  ON ranking_snapshot_entries(pokemon_form_id, snapshot_id, rank);
+
 CREATE INDEX IF NOT EXISTS idx_guide_articles_pokemon
   ON guide_articles(pokemon_form_id, updated_at DESC);
 

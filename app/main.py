@@ -28,8 +28,10 @@ from pokechamp_db.db import (
     initialize_database,
     list_pokemon_name_prefix_results,
     list_pokemon_search_results,
+    preferred_display_name_ja,
     seed_defaults,
 )
+from pokechamp_db.http import CachedHttpClient
 from pokechamp_db.parsers.altema_build import extract_altema_sections
 from pokechamp_db.parsers.game8_build import extract_game8_sections
 from pokechamp_db.parsers.gamewith_build import extract_gamewith_sections
@@ -52,7 +54,12 @@ WORKSPACE_ROOT = PROJECT_ROOT.parents[1]
 SCHEMA_PATH = PROJECT_ROOT / "schema.sql"
 _DB_SETUP_LOCK = threading.Lock()
 _DB_READY = False
+_ITEM_DETAIL_LOCK = threading.Lock()
+_ITEM_DETAIL_CLIENT: CachedHttpClient | None = None
 INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+POKEAPI_BASE = "https://pokeapi.co/api/v2"
+ITEM_DETAIL_TTL_MINUTES = 60 * 24 * 7
+NEUTRAL_DEFENSE_BENCHMARK = 120
 
 app = FastAPI(title=APP_TITLE)
 app.mount("/static", StaticFiles(directory=str(PROJECT_ROOT / "app" / "static")), name="static")
@@ -159,6 +166,31 @@ COMMON_ITEM_LABELS_EN = {
     "White Herb": "しろいハーブ",
     "Yache Berry": "ヤチェのみ",
 }
+COMMON_ITEM_LABELS_JA = {ja: en for en, ja in COMMON_ITEM_LABELS_EN.items()}
+ITEM_SLUG_OVERRIDES = {
+    "きあいのタスキ": "focus-sash",
+    "たべのこし": "leftovers",
+    "オボンのみ": "sitrus-berry",
+    "こだわりスカーフ": "choice-scarf",
+    "メンタルハーブ": "mental-herb",
+    "しろいハーブ": "white-herb",
+    "ラムのみ": "lum-berry",
+    "ヤチェのみ": "yache-berry",
+    "りゅうのキバ": "dragon-fang",
+    "もくたん": "charcoal",
+    "ひかりのこな": "bright-powder",
+    "のろいのおふだ": "spell-tag",
+    "くろいメガネ": "black-glasses",
+    "くろいめがね": "black-glasses",
+    "かたいいし": "hard-stone",
+    "とけないこおり": "never-melt-ice",
+    "ヨプのみ": "chople-berry",
+    "きせきのタネ": "miracle-seed",
+    "しんぴのしずく": "mystic-water",
+    "ようせいのハネ": "pixie-plate",
+    "せんせいのツメ": "quick-claw",
+}
+GENERIC_MEGA_ITEM_DESCRIPTION = "対応するポケモンを メガシンカさせる。"
 
 STAT_DISPLAY_LABELS = (
     ("hp", "HP"),
@@ -269,6 +301,32 @@ def has_japanese_text(value: Any) -> bool:
     )
 
 
+def choose_localized_name(names: list[dict[str, Any]], fallbacks: list[str], default: str) -> str:
+    for language_name in fallbacks:
+        for row in names:
+            if row.get("language", {}).get("name") == language_name:
+                return row.get("name") or default
+    return default
+
+
+def choose_localized_flavor_text(entries: list[dict[str, Any]], fallbacks: list[str], default: str = "") -> str:
+    for language_name in fallbacks:
+        for row in reversed(entries):
+            if row.get("language", {}).get("name") == language_name:
+                return " ".join((row.get("text") or row.get("flavor_text") or "").split()) or default
+    return default
+
+
+def choose_localized_effect_text(entries: list[dict[str, Any]], fallbacks: list[str], default: str = "") -> str:
+    for language_name in fallbacks:
+        for row in entries:
+            if row.get("language", {}).get("name") == language_name:
+                text = " ".join((row.get("short_effect") or row.get("effect") or "").split())
+                if text:
+                    return text
+    return default
+
+
 def guide_display_title(article: dict[str, Any]) -> str:
     title = str(article.get("article_title") or "").strip()
     if has_japanese_text(title):
@@ -317,6 +375,192 @@ def display_name(value: Any) -> str:
     if "-" in text:
         return text.replace("-", " ").title()
     return text
+
+
+def item_name_to_slug(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if not text:
+        return ""
+    text = text.replace("’", "").replace("'", "").replace(".", "")
+    text = re.sub(r"[^a-z0-9]+", "-", text)
+    return text.strip("-")
+
+
+def is_mega_item_name(value: Any) -> bool:
+    text = str(value or "").strip()
+    if not text:
+        return False
+    lowered = text.lower()
+    return text.endswith("ナイト") or lowered.endswith("ite")
+
+
+def item_lookup_variants(*values: Any) -> tuple[list[str], list[str]]:
+    names: list[str] = []
+    slugs: list[str] = []
+    seen_names: set[str] = set()
+    seen_slugs: set[str] = set()
+
+    def add_name(text: str) -> None:
+        candidate = text.strip()
+        if not candidate or candidate in seen_names:
+            return
+        seen_names.add(candidate)
+        names.append(candidate)
+
+    def add_slug(text: str) -> None:
+        candidate = text.strip()
+        if not candidate or candidate in seen_slugs:
+            return
+        seen_slugs.add(candidate)
+        slugs.append(candidate)
+
+    for value in values:
+        text = str(value or "").strip()
+        if not text:
+            continue
+        add_name(text)
+        localized = display_name(text)
+        add_name(localized)
+        english = COMMON_ITEM_LABELS_JA.get(text)
+        if english:
+            add_name(english)
+            add_name(display_name(english))
+
+    for name in list(names):
+        override_slug = ITEM_SLUG_OVERRIDES.get(name)
+        if override_slug:
+            add_slug(override_slug)
+        if not has_japanese_text(name):
+            add_slug(item_name_to_slug(name))
+
+    return names, slugs
+
+
+def get_item_detail_client() -> CachedHttpClient:
+    global _ITEM_DETAIL_CLIENT
+    with _ITEM_DETAIL_LOCK:
+        if _ITEM_DETAIL_CLIENT is None:
+            _ITEM_DETAIL_CLIENT = CachedHttpClient(cache_dir=PROJECT_ROOT / ".cache" / "pokeapi-items")
+        return _ITEM_DETAIL_CLIENT
+
+
+def upsert_item_from_pokeapi(conn: Any, item_json: dict[str, Any]) -> None:
+    slug = item_json["name"]
+    name_en = choose_localized_name(item_json.get("names", []), ["en"], slug.replace("-", " ").title())
+    name_ja = choose_localized_name(item_json.get("names", []), ["ja-Hrkt", "ja"], name_en)
+    short_effect = choose_localized_flavor_text(item_json.get("flavor_text_entries", []), ["ja", "ja-Hrkt"])
+    if not short_effect:
+        short_effect = choose_localized_effect_text(item_json.get("effect_entries", []), ["ja", "ja-Hrkt"])
+    full_effect = choose_localized_effect_text(item_json.get("effect_entries", []), ["en"])
+    conn.execute(
+        """
+        INSERT INTO items (
+          slug, name_ja, name_en, item_kind, short_effect, full_effect,
+          pokeapi_id, source_url
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(slug) DO UPDATE SET
+          name_ja = excluded.name_ja,
+          name_en = excluded.name_en,
+          item_kind = excluded.item_kind,
+          short_effect = excluded.short_effect,
+          full_effect = excluded.full_effect,
+          pokeapi_id = excluded.pokeapi_id,
+          source_url = excluded.source_url
+        """,
+        (
+            slug,
+            name_ja,
+            name_en,
+            item_json.get("category", {}).get("name"),
+            short_effect,
+            full_effect,
+            item_json.get("id"),
+            f"{POKEAPI_BASE}/item/{item_json.get('id')}/",
+        ),
+    )
+
+
+def ensure_generic_item_description(conn: Any, item_name: str) -> None:
+    slug = item_name_to_slug(item_name) or item_name_to_slug(display_name(item_name)) or "custom-item"
+    display_item_name = display_name(item_name) or item_name
+    conn.execute(
+        """
+        INSERT INTO items (slug, name_ja, name_en, short_effect, source_url)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(slug) DO UPDATE SET
+          name_ja = excluded.name_ja,
+          name_en = excluded.name_en,
+          short_effect = COALESCE(items.short_effect, excluded.short_effect),
+          source_url = COALESCE(items.source_url, excluded.source_url)
+        """,
+        (
+            slug,
+            display_item_name,
+            COMMON_ITEM_LABELS_JA.get(display_item_name) or item_name,
+            GENERIC_MEGA_ITEM_DESCRIPTION,
+            "local:generic-mega-item",
+        ),
+    )
+
+
+def find_item_row(conn: Any, *values: Any) -> dict[str, Any] | None:
+    names, slugs = item_lookup_variants(*values)
+    for slug in slugs:
+        row = conn.execute(
+            """
+            SELECT *
+            FROM items
+            WHERE slug = ?
+            ORDER BY CASE WHEN COALESCE(short_effect, '') <> '' THEN 0 ELSE 1 END, id ASC
+            LIMIT 1
+            """,
+            (slug,),
+        ).fetchone()
+        if row is not None:
+            return dict(row)
+    for name in names:
+        row = conn.execute(
+            """
+            SELECT *
+            FROM items
+            WHERE name_ja = ? OR name_en = ?
+            ORDER BY CASE WHEN COALESCE(short_effect, '') <> '' THEN 0 ELSE 1 END, id ASC
+            LIMIT 1
+            """,
+            (name, name),
+        ).fetchone()
+        if row is not None:
+            return dict(row)
+    return None
+
+
+def lookup_item_description(conn: Any, *values: Any) -> str:
+    row = find_item_row(conn, *values)
+    if row is not None and str(row.get("short_effect") or "").strip():
+        return display_name(row.get("short_effect"))
+
+    _names, slugs = item_lookup_variants(*values)
+    if slugs:
+        client = get_item_detail_client()
+        with _ITEM_DETAIL_LOCK:
+            for slug in slugs:
+                try:
+                    item_json = client.get_json(f"{POKEAPI_BASE}/item/{slug}/", ttl_minutes=ITEM_DETAIL_TTL_MINUTES)
+                except Exception:
+                    continue
+                upsert_item_from_pokeapi(conn, item_json)
+                conn.commit()
+                row = find_item_row(conn, *values, slug)
+                if row is not None and str(row.get("short_effect") or "").strip():
+                    return display_name(row.get("short_effect"))
+
+    for value in values:
+        if is_mega_item_name(value):
+            ensure_generic_item_description(conn, str(value))
+            conn.commit()
+            return GENERIC_MEGA_ITEM_DESCRIPTION
+    return ""
 
 
 def localize_nature_text(value: Any) -> str:
@@ -614,12 +858,57 @@ def move_payload(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": display_name(row.get("name_ja") or row.get("name_en") or row.get("move_name_raw")),
         "usage_pct": row.get("usage_pct"),
+        "power": row.get("power"),
+        "category": category,
+        "move_type": move_type,
         "type_label": row.get("move_type_ja") or move_type,
         "type_icon_path": type_icon_path(move_type) if category != "unknown" else None,
         "category_label": MOVE_CATEGORY_LABELS[category],
         "category_icon_path": move_category_icon_path(category),
         "description": display_name(row.get("short_effect")),
     }
+
+
+def estimate_move_damage(
+    move: dict[str, Any],
+    *,
+    build_stats_text: Any,
+    attacker_types: set[str],
+) -> int | None:
+    category = str(move.get("category") or "unknown").strip()
+    power = move.get("power")
+    if category not in {"physical", "special"} or power in (None, ""):
+        return None
+    try:
+        power_value = int(power)
+    except (TypeError, ValueError):
+        return None
+    if power_value <= 0:
+        return None
+    stats = parse_stats_text(build_stats_text)
+    attack_stat = stats.get("atk" if category == "physical" else "spa")
+    if not attack_stat:
+        return None
+    stab = 1.5 if str(move.get("move_type") or "").strip() in attacker_types else 1.0
+    damage = (((22 * power_value * attack_stat) / NEUTRAL_DEFENSE_BENCHMARK) / 50.0) + 2.0
+    damage *= stab
+    return max(1, int(round(damage)))
+
+
+def annotate_battle_moves(
+    moves: list[dict[str, Any]],
+    *,
+    build_stats_text: Any,
+    attacker_types: set[str],
+) -> list[dict[str, Any]]:
+    annotated: list[dict[str, Any]] = []
+    for move in moves:
+        next_move = dict(move)
+        damage_value = estimate_move_damage(next_move, build_stats_text=build_stats_text, attacker_types=attacker_types)
+        next_move["damage_value"] = damage_value
+        next_move["damage_text"] = f"約{damage_value}" if damage_value is not None else ""
+        annotated.append(next_move)
+    return annotated
 
 
 def pick_or_first(rows: list[dict[str, Any]], index: int) -> dict[str, Any] | None:
@@ -697,6 +986,8 @@ def get_pokemon_payload(identifier: str, format_code: str | None = None) -> dict
             """,
             (pokemon_form_id,),
         )
+        pokemon_data = dict(pokemon)
+        pokemon_data["display_name_ja"] = preferred_display_name_ja(pokemon_data, alias_rows=aliases)
         weaknesses = fetchall_dicts(
             conn,
             """
@@ -960,7 +1251,7 @@ def get_pokemon_payload(identifier: str, format_code: str | None = None) -> dict
         )
 
         return {
-            "pokemon": dict(pokemon),
+            "pokemon": pokemon_data,
             "aliases": aliases,
             "weaknesses": weaknesses,
             "weakness_groups": group_type_rows(weaknesses),
@@ -1124,7 +1415,7 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
             "spe": pokemon["base_spe"],
         }
 
-        weaknesses = fetchall_dicts(
+        matchups = fetchall_dicts(
             conn,
             """
             SELECT pwp.attacking_type,
@@ -1133,12 +1424,12 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
             FROM pokemon_weakness_profile pwp
             JOIN types t ON t.slug = pwp.attacking_type
             WHERE pwp.pokemon_form_id = ?
-              AND pwp.multiplier > 1
+              AND pwp.multiplier <> 1
             ORDER BY pwp.multiplier DESC, pwp.attacking_type ASC
             """,
             (pokemon_form_id,),
         )
-        weakness_groups = group_type_rows(weaknesses)
+        weakness_groups = group_type_rows(matchups)
         for group in weakness_groups:
             for row in group["rows"]:
                 row["icon_path"] = type_icon_path(row["attacking_type"])
@@ -1155,6 +1446,17 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
             """,
             (pokemon_form_id,),
         )
+        aliases = fetchall_dicts(
+            conn,
+            """
+            SELECT alias_text, alias_source
+            FROM pokemon_aliases
+            WHERE pokemon_form_id = ?
+            ORDER BY alias_source ASC, alias_text ASC
+            """,
+            (pokemon_form_id,),
+        )
+        display_name_ja = preferred_display_name_ja(dict(pokemon), alias_rows=aliases)
 
         guide_rows = fetchall_dicts(
             conn,
@@ -1270,6 +1572,20 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                      ),
                      m.short_effect
                    ) AS short_effect,
+                   COALESCE(
+                     (
+                       SELECT mm.power
+                       FROM moves mm
+                       WHERE (
+                         lower(mm.name_en) = lower(gbm.move_name_raw)
+                         OR mm.name_ja = gbm.move_name_raw
+                         OR mm.slug = lower(replace(gbm.move_name_raw, ' ', '-'))
+                       )
+                         AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                       LIMIT 1
+                     ),
+                     m.power
+                   ) AS power,
                    t.name_ja AS move_type_ja
             FROM guide_build_moves gbm
             LEFT JOIN moves m ON m.id = gbm.move_id
@@ -1302,17 +1618,25 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
         for row in guide_build_moves:
             guide_moves_by_build.setdefault(int(row["guide_build_id"]), []).append(move_payload(row))
 
-        guide_builds: list[dict[str, Any]] = []
+            guide_builds: list[dict[str, Any]] = []
         seen_guide_build_ids: set[int] = set()
+        attacker_types = {slug for slug in (pokemon["type1"], pokemon["type2"]) if slug}
         for row in guide_rows:
             guide_build_id = int(row["guide_build_id"])
             if guide_build_id in seen_guide_build_ids:
                 continue
             seen_guide_build_ids.add(guide_build_id)
             held_item_text = display_name(row["held_item_text"])
+            held_item_description = lookup_item_description(conn, row["held_item_text"], held_item_text)
             ability_text = display_name(row["ability_text"])
             nature_text = display_name(row["nature_text"])
             summary_parts = build_text_parts(row.get("stats_text"), row["summary_text"])
+            stat_points_text = compose_stat_points_text(
+                stats_text=summary_parts["stats_text"],
+                ev_spread_text=row["ev_spread_text"],
+                nature_text=nature_text,
+                base_stats=base_stats_map,
+            )
             guide_builds.append(
                 {
                     "build_id": guide_build_id,
@@ -1322,19 +1646,19 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                     "source_url": row["source_url"],
                     "updated_at": row["updated_at"],
                     "held_item_text": held_item_text,
+                    "held_item_description": held_item_description,
                     "ability_text": ability_text,
                     "ability_description": "",
                     "nature_text": nature_text,
                     "ev_spread_text": row["ev_spread_text"],
                     "stats_text": summary_parts["stats_text"],
-                    "stat_points_text": compose_stat_points_text(
-                        stats_text=summary_parts["stats_text"],
-                        ev_spread_text=row["ev_spread_text"],
-                        nature_text=nature_text,
-                        base_stats=base_stats_map,
-                    ),
+                    "stat_points_text": stat_points_text,
                     "description_text": summary_parts["description_text"],
-                    "moves": guide_moves_by_build.get(guide_build_id, []),
+                    "moves": annotate_battle_moves(
+                        guide_moves_by_build.get(guide_build_id, []),
+                        build_stats_text=stat_points_text or summary_parts["stats_text"],
+                        attacker_types=attacker_types,
+                    ),
                     "summary_tags": [tag for tag in (held_item_text, ability_text, nature_text) if tag],
                     "note": "Pokemon Champions の日本語育成記事から取得",
                 }
@@ -1401,6 +1725,7 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                            pmu.rank,
                            m.category,
                            m.move_type,
+                           m.power,
                            m.short_effect,
                            t.name_ja AS move_type_ja
                     FROM pokemon_move_usage pmu
@@ -1426,10 +1751,22 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                 held_item_text = display_name(
                     (item_row or {}).get("name_ja") or (item_row or {}).get("name_en")
                 )
+                held_item_description = lookup_item_description(
+                    conn,
+                    (item_row or {}).get("name_ja"),
+                    (item_row or {}).get("name_en"),
+                    held_item_text,
+                )
                 ability_text = display_name(
                     (ability_row or {}).get("name_ja") or (ability_row or {}).get("name_en")
                 )
                 nature_text = display_name((spread_row or {}).get("nature_text"))
+                stat_points_text = compose_stat_points_text(
+                    stats_text=None,
+                    ev_spread_text=(spread_row or {}).get("ev_spread_text"),
+                    nature_text=nature_text,
+                    base_stats=base_stats_map,
+                )
                 usage_hints = [
                     text
                     for text in (
@@ -1460,18 +1797,18 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                         "source_url": (meta_snapshot or {}).get("source_url"),
                         "updated_at": (meta_snapshot or {}).get("observed_at"),
                         "held_item_text": held_item_text,
+                        "held_item_description": held_item_description,
                         "ability_text": ability_text,
                         "ability_description": display_name((ability_row or {}).get("short_effect")),
                         "nature_text": nature_text,
                         "ev_spread_text": (spread_row or {}).get("ev_spread_text"),
                         "stats_text": None,
-                        "stat_points_text": compose_stat_points_text(
-                            stats_text=None,
-                            ev_spread_text=(spread_row or {}).get("ev_spread_text"),
-                            nature_text=nature_text,
-                            base_stats=base_stats_map,
+                        "stat_points_text": stat_points_text,
+                        "moves": annotate_battle_moves(
+                            moves,
+                            build_stats_text=stat_points_text,
+                            attacker_types=attacker_types,
                         ),
-                        "moves": moves,
                         "summary_tags": [tag for tag in (held_item_text, ability_text, nature_text) if tag],
                         "note": "Pikalytics championspreview の採用率上位から再構成",
                         "usage_hints": usage_hints,
@@ -1486,6 +1823,7 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
             "pokemon": {
                 "id": int(pokemon["id"]),
                 "name_ja": pokemon["name_ja"],
+                "display_name_ja": display_name_ja,
                 "name_en": pokemon["name_en"],
                 "national_dex_no": pokemon["national_dex_no"],
                 "detail_url": f"/pokemon/{pokemon['id']}",
@@ -1761,7 +2099,7 @@ def pokemon_detail(request: Request, identifier: str, format_code: str | None = 
         request=request,
         name="pokemon_detail.html",
         context={
-            "title": payload["pokemon"]["name_ja"],
+            "title": payload["pokemon"].get("display_name_ja") or payload["pokemon"]["name_ja"],
             "payload": payload,
             "format_code": format_code,
         },

@@ -36,7 +36,7 @@
       {% for row in results %}
       <li>
         <a href="{{ url_for('pokemon_detail', identifier=row.id) }}">
-          <strong>{{ row.name_ja }}</strong>
+          <strong>{{ row.display_name_ja or row.name_ja }}</strong>
           <span class="type-badge-row">
             <span class="type-badge">
               <img class="type-badge__icon" src="{{ url_for('static', path='/type-icons/' ~ row.type1 ~ '.png') }}" alt="{{ row.type1_ja }}" title="{{ row.type1_ja }}">
@@ -145,7 +145,7 @@ uvicorn app.main:app --reload</code></pre>
               role="option"
               aria-selected="false"
             >
-              <span class="search-suggest__name">${escapeHtml(row.name_ja)}</span>
+              <span class="search-suggest__name">${escapeHtml(row.display_name_ja ?? row.name_ja)}</span>
               <span class="search-suggest__meta">${escapeHtml(row.name_en)}</span>
             </button>
           </li>
