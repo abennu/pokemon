@@ -6,7 +6,12 @@
       <h1>{{ team.name }}</h1>
       <p class="muted">{{ team.source_folder }}</p>
     </div>
-    <a class="badge link-badge" href="{{ workspace_asset_url(team.readme_source_path) }}" target="_blank" rel="noopener noreferrer">元README</a>
+    <div class="title-actions">
+      {% if battle_view_href %}
+        <a class="badge link-badge action-badge" href="{{ battle_view_href }}">対戦ビューへ一括反映</a>
+      {% endif %}
+      <a class="badge link-badge" href="{{ workspace_asset_url(team.readme_source_path) }}" target="_blank" rel="noopener noreferrer">元README</a>
+    </div>
   </div>
   <div class="stats-grid dashboard-stats compact-top-gap">
     <div><strong>{{ team.member_count }}</strong><span>登録メンバー</span></div>

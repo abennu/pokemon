@@ -2035,6 +2035,15 @@ def team_detail(request: Request, team_slug: str):
     finally:
         conn.close()
 
+    battle_member_ids = [
+        str(member["pokemon_form_id"])
+        for member in members
+        if member.get("pokemon_form_id") is not None
+    ]
+    battle_view_href = None
+    if battle_member_ids:
+        battle_view_href = f"{request.url_for('battle_view')}?ids={','.join(battle_member_ids)}&replace=1"
+
     battle_reviews = [doc for doc in documents if doc["document_type"] == "battle_review"]
     note_documents = [
         doc for doc in documents if doc["document_type"] in {"cumulative_notes", "matchup_memo", "note"}
@@ -2060,6 +2069,8 @@ def team_detail(request: Request, team_slug: str):
             "title": team["name"],
             "team": team,
             "members": members,
+            "battle_view_href": battle_view_href,
+            "battle_member_count": len(battle_member_ids),
             "battle_reviews": battle_reviews,
             "note_documents": note_documents,
             "recurring_issues": recurring_issues,

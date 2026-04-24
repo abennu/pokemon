@@ -3,6 +3,24 @@
 <section class="battle-shell">
   <header class="battle-shell__title">対戦ビュー</header>
 
+  <section class="battle-preset-bar" aria-label="保存したポケモン選択">
+    <label class="battle-preset-bar__label" for="battle-preset-select">保存した選択</label>
+    <div class="battle-preset-bar__controls">
+      <select id="battle-preset-select" class="battle-preset-bar__select" data-preset-select disabled>
+        <option value="">保存なし</option>
+      </select>
+      <input
+        class="battle-preset-bar__input"
+        type="text"
+        placeholder="保存名"
+        maxlength="40"
+        data-preset-name
+      >
+      <button type="button" class="battle-preset-bar__button" data-save-preset disabled>保存</button>
+      <button type="button" class="battle-preset-bar__button battle-preset-bar__button--plain" data-delete-preset disabled>削除</button>
+    </div>
+  </section>
+
   <form class="battle-toolbar" data-battle-search-form>
     <label class="battle-toolbar__label" for="battle-search-input">ポケモンを追加</label>
     <div class="battle-toolbar__controls">
@@ -48,6 +66,7 @@
 <script>
 (() => {
   const storageKey = "pokechamp-battle-board";
+  const presetStorageKey = "pokechamp-battle-board-presets";
   const form = document.querySelector("[data-battle-search-form]");
   const input = document.querySelector("[data-battle-search-input]");
   const suggestList = document.querySelector("[data-battle-suggest]");
@@ -55,7 +74,23 @@
   const emptyState = document.querySelector("[data-battle-empty]");
   const clearButton = document.querySelector("[data-clear-board]");
   const boardCount = document.querySelector("[data-battle-count]");
-  if (!form || !input || !suggestList || !boardGrid || !emptyState || !clearButton || !boardCount) {
+  const presetSelect = document.querySelector("[data-preset-select]");
+  const presetNameInput = document.querySelector("[data-preset-name]");
+  const savePresetButton = document.querySelector("[data-save-preset]");
+  const deletePresetButton = document.querySelector("[data-delete-preset]");
+  if (
+    !form ||
+    !input ||
+    !suggestList ||
+    !boardGrid ||
+    !emptyState ||
+    !clearButton ||
+    !boardCount ||
+    !presetSelect ||
+    !presetNameInput ||
+    !savePresetButton ||
+    !deletePresetButton
+  ) {
     return;
   }
 
@@ -65,6 +100,7 @@
   let controller = null;
   let blurTimer = null;
   const cardMap = new Map();
+  let savedPresets = [];
 
   const escapeHtml = (value) =>
     String(value ?? "")
@@ -125,70 +161,145 @@
       .join("");
   };
 
+  const normalizeBoardEntries = (items) => {
+    const entries = [];
+    const seen = new Set();
+    (Array.isArray(items) ? items : []).forEach((item) => {
+      const entry = typeof item === "string" ? { id: item, name_ja: "" } : item;
+      const id = String(entry?.id ?? "").trim();
+      if (!id || seen.has(id)) {
+        return;
+      }
+      seen.add(id);
+      entries.push({
+        id,
+        name_ja: String(entry?.name_ja ?? "").trim(),
+      });
+    });
+    return entries;
+  };
+
   function loadBoardEntries() {
     try {
       const raw = window.localStorage.getItem(storageKey);
       if (!raw) {
         return [];
       }
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) {
-        return [];
-      }
-      const entries = [];
-      const seen = new Set();
-      parsed.forEach((item) => {
-        const entry = typeof item === "string" ? { id: item, name_ja: "" } : item;
-        const id = String(entry?.id ?? "").trim();
-        if (!id || seen.has(id)) {
-          return;
-        }
-        seen.add(id);
-        entries.push({ id, name_ja: String(entry?.name_ja ?? "").trim() });
-      });
-      return entries;
+      return normalizeBoardEntries(JSON.parse(raw));
     } catch (error) {
       return [];
     }
   }
 
-  function loadBoardEntriesFromQuery() {
-    const params = new URLSearchParams(window.location.search);
+  function loadBoardEntriesFromQuery(params) {
     const rawIds = String(params.get("ids") ?? "").trim();
     if (!rawIds) {
       return [];
     }
-    const seen = new Set();
-    return rawIds
-      .split(",")
-      .map((value) => String(value ?? "").trim())
-      .filter((id) => id && /^\d+$/.test(id) && !seen.has(id) && seen.add(id))
-      .map((id) => ({ id, name_ja: "" }));
+    return normalizeBoardEntries(
+      rawIds
+        .split(",")
+        .map((value) => String(value ?? "").trim())
+        .filter((id) => id && /^\d+$/.test(id))
+        .map((id) => ({ id, name_ja: "" }))
+    );
   }
 
   const mergeBoardEntries = (baseEntries, extraEntries) => {
-    const merged = [];
-    const seen = new Set();
-    [...extraEntries, ...baseEntries].forEach((entry) => {
-      const id = String(entry?.id ?? "").trim();
-      if (!id || seen.has(id)) {
-        return;
-      }
-      seen.add(id);
-      merged.push({
-        id,
-        name_ja: String(entry?.name_ja ?? "").trim(),
-      });
-    });
-    return merged;
+    return normalizeBoardEntries([...extraEntries, ...baseEntries]);
   };
 
   const persistBoard = () => {
     window.localStorage.setItem(storageKey, JSON.stringify(boardEntries));
   };
 
-  let boardEntries = mergeBoardEntries(loadBoardEntries(), loadBoardEntriesFromQuery());
+  const queryParams = new URLSearchParams(window.location.search);
+  const queryBoardEntries = loadBoardEntriesFromQuery(queryParams);
+  const shouldReplaceFromQuery = queryBoardEntries.length > 0 && queryParams.get("replace") === "1";
+  let boardEntries = shouldReplaceFromQuery
+    ? queryBoardEntries
+    : mergeBoardEntries(loadBoardEntries(), queryBoardEntries);
   persistBoard();
+  if (queryBoardEntries.length > 0 && window.history?.replaceState) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash}`);
+  }
+
+  const formatPresetName = (entries) => {
+    const normalized = normalizeBoardEntries(entries);
+    const names = normalized
+      .slice(0, 3)
+      .map((entry) => entry.name_ja || `No.${entry.id}`)
+      .filter(Boolean);
+    const suffix = normalized.length > 3 ? ` ほか${normalized.length - 3}体` : "";
+    return names.length ? `${names.join(" / ")}${suffix}` : "未選択";
+  };
+
+  const createPresetId = () => `preset-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+  const normalizePreset = (preset, index) => {
+    const entries = normalizeBoardEntries(preset?.entries);
+    if (!entries.length) {
+      return null;
+    }
+    const id = String(preset?.id ?? `preset-${index}`).trim() || `preset-${index}`;
+    return {
+      id,
+      name: String(preset?.name ?? "").trim() || formatPresetName(entries),
+      entries,
+      updated_at: String(preset?.updated_at ?? "").trim(),
+    };
+  };
+
+  function loadSavedPresets() {
+    try {
+      const raw = window.localStorage.getItem(presetStorageKey);
+      if (!raw) {
+        return [];
+      }
+      const parsed = JSON.parse(raw);
+      const rows = Array.isArray(parsed) ? parsed : parsed?.presets;
+      const seen = new Set();
+      return (Array.isArray(rows) ? rows : [])
+        .map((row, index) => normalizePreset(row, index))
+        .filter((preset) => {
+          if (!preset || seen.has(preset.id)) {
+            return false;
+          }
+          seen.add(preset.id);
+          return true;
+        });
+    } catch (error) {
+      return [];
+    }
+  }
+
+  const persistSavedPresets = () => {
+    window.localStorage.setItem(presetStorageKey, JSON.stringify(savedPresets));
+  };
+
+  const getSelectedPreset = () =>
+    savedPresets.find((preset) => preset.id === String(presetSelect.value ?? "")) ?? null;
+
+  const updatePresetControls = () => {
+    presetSelect.disabled = savedPresets.length === 0;
+    savePresetButton.disabled = boardEntries.length === 0;
+    deletePresetButton.disabled = !getSelectedPreset();
+  };
+
+  const renderPresetOptions = (selectedId = presetSelect.value) => {
+    const selectedExists = savedPresets.some((preset) => preset.id === selectedId);
+    presetSelect.innerHTML = [
+      '<option value="">保存なし</option>',
+      ...savedPresets.map(
+        (preset) =>
+          `<option value="${escapeHtml(preset.id)}">${escapeHtml(preset.name)} (${preset.entries.length}体)</option>`
+      ),
+    ].join("");
+    presetSelect.value = selectedExists ? selectedId : "";
+    updatePresetControls();
+  };
+
+  savedPresets = loadSavedPresets();
 
   const hasEntry = (id) => boardEntries.some((entry) => entry.id === String(id));
 
@@ -198,6 +309,7 @@
     clearButton.disabled = count === 0;
     emptyState.hidden = count !== 0;
     boardGrid.hidden = count === 0;
+    updatePresetControls();
   };
 
   const closeSuggestions = () => {
@@ -556,6 +668,66 @@
     }
   };
 
+  const renderBoard = () => {
+    cardMap.forEach((card) => card.remove());
+    cardMap.clear();
+    setBoardCount();
+    boardEntries.forEach((entry) => {
+      const card = createLoadingCard(entry);
+      boardGrid.appendChild(card);
+      cardMap.set(entry.id, card);
+    });
+    boardEntries.forEach((entry) => {
+      void fetchBattlePokemon(entry);
+    });
+  };
+
+  const loadPreset = (preset) => {
+    if (!preset) {
+      updatePresetControls();
+      return;
+    }
+    presetNameInput.value = preset.name;
+    boardEntries = normalizeBoardEntries(preset.entries);
+    persistBoard();
+    closeSuggestions();
+    renderBoard();
+  };
+
+  const saveCurrentPreset = () => {
+    const entries = normalizeBoardEntries(boardEntries);
+    if (!entries.length) {
+      return;
+    }
+    const selected = getSelectedPreset();
+    const preset = {
+      id: selected?.id || createPresetId(),
+      name: String(presetNameInput.value ?? "").trim() || formatPresetName(entries),
+      entries,
+      updated_at: new Date().toISOString(),
+    };
+    const index = selected ? savedPresets.findIndex((item) => item.id === selected.id) : -1;
+    if (index >= 0) {
+      savedPresets[index] = preset;
+    } else {
+      savedPresets.unshift(preset);
+    }
+    persistSavedPresets();
+    renderPresetOptions(preset.id);
+    presetNameInput.value = preset.name;
+  };
+
+  const deleteSelectedPreset = () => {
+    const selected = getSelectedPreset();
+    if (!selected) {
+      return;
+    }
+    savedPresets = savedPresets.filter((preset) => preset.id !== selected.id);
+    persistSavedPresets();
+    presetNameInput.value = "";
+    renderPresetOptions("");
+  };
+
   const addPokemon = async (row) => {
     const entry = {
       id: String(row?.id ?? "").trim(),
@@ -582,6 +754,18 @@
     }
     void addPokemon(row);
   };
+
+  presetSelect.addEventListener("change", () => {
+    loadPreset(getSelectedPreset());
+  });
+
+  savePresetButton.addEventListener("click", () => {
+    saveCurrentPreset();
+  });
+
+  deletePresetButton.addEventListener("click", () => {
+    deleteSelectedPreset();
+  });
 
   input.addEventListener("input", () => {
     void fetchSuggestions();
@@ -670,14 +854,8 @@
     closeSuggestions();
   });
 
-  setBoardCount();
-  boardEntries.forEach((entry) => {
-    boardGrid.appendChild(createLoadingCard(entry));
-    cardMap.set(entry.id, boardGrid.lastElementChild);
-  });
-  boardEntries.forEach((entry) => {
-    void fetchBattlePokemon(entry);
-  });
+  renderPresetOptions();
+  renderBoard();
 })();
 </script>
 {% endblock %}

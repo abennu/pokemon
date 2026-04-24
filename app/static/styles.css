@@ -169,6 +169,18 @@ a:hover { text-decoration: underline; }
 }
 .badge.ok { background: #ccfbf1; color: #115e59; }
 .title-row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.action-badge {
+  background: var(--brand-soft);
+  border: 1px solid #99f6e4;
+  color: var(--brand-strong);
+  font-weight: 700;
+}
 .grid { display: grid; gap: 16px; }
 .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -432,6 +444,56 @@ pre {
   font-size: 28px;
   font-weight: 700;
   line-height: 1.15;
+}
+.battle-preset-bar {
+  display: grid;
+  grid-template-columns: 146px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.battle-preset-bar__label {
+  font-size: 18px;
+  font-weight: 500;
+  color: #202020;
+}
+.battle-preset-bar__controls {
+  display: grid;
+  grid-template-columns: minmax(160px, 260px) minmax(140px, 1fr) 92px 92px;
+  gap: 10px;
+  align-items: center;
+}
+.battle-preset-bar__select,
+.battle-preset-bar__input,
+.battle-preset-bar__button {
+  width: 100%;
+  height: 46px;
+  border: 3px solid #202020;
+  border-radius: 0;
+  color: #202020;
+  font-size: 16px;
+  font-weight: 700;
+}
+.battle-preset-bar__select,
+.battle-preset-bar__input {
+  min-width: 0;
+  background: #ffffff;
+  padding: 0 12px;
+}
+.battle-preset-bar__input::placeholder {
+  color: #52525b;
+  opacity: 1;
+}
+.battle-preset-bar__button {
+  background: #fff2a8;
+  cursor: pointer;
+}
+.battle-preset-bar__button--plain {
+  background: #ffffff;
+}
+.battle-preset-bar__select:disabled,
+.battle-preset-bar__button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .battle-toolbar {
   display: grid;
@@ -834,10 +896,13 @@ pre {
 @media (max-width: 860px) {
   .search-form { display: block; }
   .search-form button { width: 100%; margin-top: 10px; }
+  .battle-preset-bar,
+  .battle-preset-bar__controls,
   .battle-toolbar,
   .battle-toolbar__controls,
   .battle-sheet__layout,
   .battle-move-grid { grid-template-columns: 1fr; }
+  .battle-preset-bar__label,
   .battle-toolbar__label,
   .battle-toolbar__meta,
   .battle-toolbar__status { text-align: left; }
@@ -895,6 +960,15 @@ pre {
     font-size: 24px;
   }
   .battle-toolbar__label {
+    font-size: 16px;
+  }
+  .battle-preset-bar__label {
+    font-size: 16px;
+  }
+  .battle-preset-bar__select,
+  .battle-preset-bar__input,
+  .battle-preset-bar__button {
+    height: 46px;
     font-size: 16px;
   }
   .battle-toolbar__input,
