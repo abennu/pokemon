@@ -151,6 +151,44 @@ def normalize_text(text: str) -> str:
     return text
 
 
+def hiragana_to_katakana(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(chr(ord(ch) + 0x60) if "ぁ" <= ch <= "ゖ" else ch for ch in text)
+
+
+def katakana_to_hiragana(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(chr(ord(ch) - 0x60) if "ァ" <= ch <= "ヶ" else ch for ch in text)
+
+
+def kana_text_variants(text: str) -> list[str]:
+    variants = [
+        unicodedata.normalize("NFKC", text or "").strip(),
+        hiragana_to_katakana(text or "").strip(),
+        katakana_to_hiragana(text or "").strip(),
+    ]
+    unique: list[str] = []
+    seen: set[str] = set()
+    for variant in variants:
+        if not variant or variant in seen:
+            continue
+        seen.add(variant)
+        unique.append(variant)
+    return unique
+
+
+def normalize_text_variants(text: str) -> list[str]:
+    variants = [normalize_text(variant) for variant in kana_text_variants(text)]
+    unique: list[str] = []
+    seen: set[str] = set()
+    for variant in variants:
+        if not variant or variant in seen:
+            continue
+        seen.add(variant)
+        unique.append(variant)
+    return unique
+
+
 def slugify_simple(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).strip().lower()
     text = text.replace("'", "").replace("’", "")

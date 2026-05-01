@@ -49,6 +49,8 @@ from pokechamp_db.team_store import (
 APP_TITLE = "ポケモンチャンピオンズ ローカル検索"
 BOARD_TITLE = "ポケモンチャンピオンズ 構築ボード"
 BATTLE_VIEW_TITLE = "ポケモンチャンピオンズ 対戦ビュー"
+REFERENCE_IMAGE_TITLE = "参考画像ビュー"
+REFERENCE_IMAGE_URL = "https://img.gamewith.jp/img/7540793783e2d60a288c750237cc51c7.png"
 DEFAULT_DB = PROJECT_ROOT / "data" / "pokemon_champions.db"
 WORKSPACE_ROOT = PROJECT_ROOT.parents[1]
 SCHEMA_PATH = PROJECT_ROOT / "schema.sql"
@@ -144,19 +146,24 @@ STAT_TOKEN_LABELS_EN = {
 COMMON_ITEM_LABELS_EN = {
     "Assault Vest": "とつげきチョッキ",
     "Booster Energy": "ブーストエナジー",
+    "Chimechite": "チリーンナイト",
     "Choice Band": "こだわりハチマキ",
     "Choice Scarf": "こだわりスカーフ",
     "Choice Specs": "こだわりメガネ",
+    "Clefablite": "ピクシナイト",
     "Clear Amulet": "クリアチャーム",
     "Covert Cloak": "おんみつマント",
     "Dragoninite": "カイリュナイト",
     "Eviolite": "しんかのきせき",
     "Expert Belt": "たつじんのおび",
     "Focus Sash": "きあいのタスキ",
+    "Glimmoranite": "キラフロルナイト",
+    "Hawluchanite": "ルチャブルナイト",
     "Leftovers": "たべのこし",
     "Life Orb": "いのちのたま",
     "Light Clay": "ひかりのねんど",
     "Lum Berry": "ラムのみ",
+    "Meganiumite": "メガニウムナイト",
     "Mental Herb": "メンタルハーブ",
     "Rocky Helmet": "ゴツゴツメット",
     "Safety Goggles": "ぼうじんゴーグル",
@@ -561,6 +568,44 @@ def lookup_item_description(conn: Any, *values: Any) -> str:
             conn.commit()
             return GENERIC_MEGA_ITEM_DESCRIPTION
     return ""
+
+
+def lookup_ability_description(conn: Any, *values: Any) -> str:
+    names: list[str] = []
+    slugs: list[str] = []
+    seen_names: set[str] = set()
+    seen_slugs: set[str] = set()
+    for value in values:
+        for name in (str(value or "").strip(), display_name(value)):
+            if not name or name in seen_names:
+                continue
+            seen_names.add(name)
+            names.append(name)
+            slug = name.strip().lower().replace(" ", "-")
+            if slug and slug not in seen_slugs:
+                seen_slugs.add(slug)
+                slugs.append(slug)
+    if not names and not slugs:
+        return ""
+
+    name_placeholders = ",".join("?" for _ in names) or "NULL"
+    slug_placeholders = ",".join("?" for _ in slugs) or "NULL"
+    row = conn.execute(
+        f"""
+        SELECT short_effect
+        FROM abilities
+        WHERE name_ja IN ({name_placeholders})
+           OR name_en IN ({name_placeholders})
+           OR slug IN ({slug_placeholders})
+        ORDER BY CASE WHEN COALESCE(short_effect, '') <> '' THEN 0 ELSE 1 END,
+                 id ASC
+        LIMIT 1
+        """,
+        tuple(names) + tuple(names) + tuple(slugs),
+    ).fetchone()
+    if row is None:
+        return ""
+    return display_name(row["short_effect"])
 
 
 def localize_nature_text(value: Any) -> str:
@@ -1629,6 +1674,7 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
             held_item_text = display_name(row["held_item_text"])
             held_item_description = lookup_item_description(conn, row["held_item_text"], held_item_text)
             ability_text = display_name(row["ability_text"])
+            ability_description = lookup_ability_description(conn, row["ability_text"], ability_text)
             nature_text = display_name(row["nature_text"])
             summary_parts = build_text_parts(row.get("stats_text"), row["summary_text"])
             stat_points_text = compose_stat_points_text(
@@ -1648,7 +1694,7 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                     "held_item_text": held_item_text,
                     "held_item_description": held_item_description,
                     "ability_text": ability_text,
-                    "ability_description": "",
+                    "ability_description": ability_description,
                     "nature_text": nature_text,
                     "ev_spread_text": row["ev_spread_text"],
                     "stats_text": summary_parts["stats_text"],
@@ -1760,6 +1806,14 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                 ability_text = display_name(
                     (ability_row or {}).get("name_ja") or (ability_row or {}).get("name_en")
                 )
+                ability_description = display_name(
+                    (ability_row or {}).get("short_effect")
+                ) or lookup_ability_description(
+                    conn,
+                    (ability_row or {}).get("name_ja"),
+                    (ability_row or {}).get("name_en"),
+                    ability_text,
+                )
                 nature_text = display_name((spread_row or {}).get("nature_text"))
                 stat_points_text = compose_stat_points_text(
                     stats_text=None,
@@ -1799,7 +1853,7 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                         "held_item_text": held_item_text,
                         "held_item_description": held_item_description,
                         "ability_text": ability_text,
-                        "ability_description": display_name((ability_row or {}).get("short_effect")),
+                        "ability_description": ability_description,
                         "nature_text": nature_text,
                         "ev_spread_text": (spread_row or {}).get("ev_spread_text"),
                         "stats_text": None,
@@ -1858,7 +1912,8 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                 {
                     "name": display_name(row["name_ja"] or row["name_en"]),
                     "slot": SLOT_LABELS.get(str(row["slot"]), str(row["slot"])),
-                    "description": display_name(row.get("short_effect")),
+                    "description": display_name(row.get("short_effect"))
+                    or lookup_ability_description(conn, row["name_ja"], row["name_en"]),
                 }
                 for row in abilities
             ],
@@ -1995,6 +2050,18 @@ def battle_view(request: Request):
             "title": BATTLE_VIEW_TITLE,
             "counts": counts,
             "body_class": "battle-body",
+        },
+    )
+
+
+@app.get("/reference-image", response_class=HTMLResponse)
+def reference_image(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="reference_image.html",
+        context={
+            "title": REFERENCE_IMAGE_TITLE,
+            "image_url": REFERENCE_IMAGE_URL,
         },
     )
 

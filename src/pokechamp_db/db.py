@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from .slug import build_form_aliases, normalize_text
+from .slug import build_form_aliases, kana_text_variants, normalize_text, normalize_text_variants
 
 TYPE_NAMES = [
     ("normal", "ノーマル", "Normal"),
@@ -375,17 +375,29 @@ def preferred_display_name_ja(
     return base_name
 
 
+def _values_cte(name: str, count: int) -> str:
+    return f"{name}(value) AS (VALUES {', '.join('(?)' for _ in range(count))})"
+
+
+def _matches_any_prefix(value: str, prefixes: list[str]) -> bool:
+    return any(value.startswith(prefix) for prefix in prefixes)
+
+
 def find_pokemon_form_id(conn: sqlite3.Connection, query: str) -> int | None:
     q = (query or "").strip()
     if not q:
         return None
-    qn = normalize_text(q)
+    query_variants = kana_text_variants(q)
+    normalized_variants = normalize_text_variants(q)
+    query_cte = _values_cte("query_variants", len(query_variants))
+    normalized_cte = _values_cte("normalized_variants", len(normalized_variants))
     exact = conn.execute(
-        """
+        f"""
+        WITH {normalized_cte}
         SELECT pa.pokemon_form_id AS id
         FROM pokemon_aliases pa
         JOIN pokemon_forms pf ON pf.id = pa.pokemon_form_id
-        WHERE pa.alias_normalized = ?
+        WHERE pa.alias_normalized IN (SELECT value FROM normalized_variants)
         ORDER BY pa.alias_source = 'manual' DESC,
                  pa.alias_source = 'pokeapi' DESC,
                  CASE WHEN COALESCE(pf.form_slug, '') = '' THEN 0 ELSE 1 END ASC,
@@ -395,16 +407,18 @@ def find_pokemon_form_id(conn: sqlite3.Connection, query: str) -> int | None:
                  pf.id ASC
         LIMIT 1
         """,
-        (qn,),
+        tuple(normalized_variants),
     ).fetchone()
     if exact:
         return int(exact["id"])
 
     exact_name = conn.execute(
-        """
+        f"""
+        WITH {query_cte}
         SELECT id
         FROM pokemon_forms
-        WHERE lower(name_en) = lower(?) OR name_ja = ?
+        WHERE lower(name_en) IN (SELECT lower(value) FROM query_variants)
+           OR name_ja IN (SELECT value FROM query_variants)
         ORDER BY is_champions_available DESC,
                  CASE WHEN COALESCE(form_slug, '') = '' THEN 0 ELSE 1 END ASC,
                  is_mega ASC,
@@ -412,19 +426,30 @@ def find_pokemon_form_id(conn: sqlite3.Connection, query: str) -> int | None:
                  id ASC
         LIMIT 1
         """,
-        (q, q),
+        tuple(query_variants),
     ).fetchone()
     if exact_name:
         return int(exact_name["id"])
 
     like = conn.execute(
-        """
+        f"""
+        WITH {query_cte},
+             {normalized_cte}
         SELECT pf.id
         FROM pokemon_forms pf
         LEFT JOIN pokemon_aliases pa ON pa.pokemon_form_id = pf.id
-        WHERE pf.name_en LIKE '%' || ? || '%'
-           OR pf.name_ja LIKE '%' || ? || '%'
-           OR pa.alias_text LIKE '%' || ? || '%'
+        WHERE EXISTS (
+                SELECT 1
+                FROM query_variants qv
+                WHERE pf.name_en LIKE '%' || qv.value || '%'
+                   OR pf.name_ja LIKE '%' || qv.value || '%'
+                   OR pa.alias_text LIKE '%' || qv.value || '%'
+              )
+           OR EXISTS (
+                SELECT 1
+                FROM normalized_variants nv
+                WHERE pa.alias_normalized LIKE '%' || nv.value || '%'
+              )
         GROUP BY pf.id
         ORDER BY pf.is_champions_available DESC,
                  CASE WHEN COALESCE(pf.form_slug, '') = '' THEN 0 ELSE 1 END ASC,
@@ -433,7 +458,7 @@ def find_pokemon_form_id(conn: sqlite3.Connection, query: str) -> int | None:
                  pf.id ASC
         LIMIT 1
         """,
-        (q, q, q),
+        tuple(query_variants) + tuple(normalized_variants),
     ).fetchone()
     if like:
         return int(like["id"])
@@ -444,10 +469,15 @@ def list_pokemon_search_results(conn: sqlite3.Connection, query: str, limit: int
     q = (query or "").strip()
     if not q:
         return []
-    qn = normalize_text(q)
+    query_variants = kana_text_variants(q)
+    normalized_variants = normalize_text_variants(q)
+    query_cte = _values_cte("query_variants", len(query_variants))
+    normalized_cte = _values_cte("normalized_variants", len(normalized_variants))
     rows = conn.execute(
-        """
-        WITH matched AS (
+        f"""
+        WITH {query_cte},
+             {normalized_cte},
+             matched AS (
           SELECT pf.id,
                  pf.name_ja,
                  pf.name_en,
@@ -459,22 +489,54 @@ def list_pokemon_search_results(conn: sqlite3.Connection, query: str, limit: int
                  t2.name_ja AS type2_ja,
                  pf.is_champions_available,
                  MIN(CASE
-                       WHEN pa.alias_normalized = ? THEN 0
-                       WHEN pf.name_ja = ? OR lower(pf.name_en) = lower(?) THEN 1
-                       WHEN pa.alias_text LIKE '%' || ? || '%' THEN 2
-                       WHEN pf.name_ja LIKE '%' || ? || '%' OR pf.name_en LIKE '%' || ? || '%' THEN 3
+                       WHEN pa.alias_normalized IN (SELECT value FROM normalized_variants) THEN 0
+                       WHEN pf.name_ja IN (SELECT value FROM query_variants)
+                         OR lower(pf.name_en) IN (SELECT lower(value) FROM query_variants) THEN 1
+                       WHEN EXISTS (
+                              SELECT 1
+                              FROM normalized_variants nv
+                              WHERE pa.alias_normalized LIKE nv.value || '%'
+                            )
+                         OR EXISTS (
+                              SELECT 1
+                              FROM query_variants qv
+                              WHERE pa.alias_text LIKE qv.value || '%'
+                                 OR pf.name_ja LIKE qv.value || '%'
+                                 OR pf.name_en LIKE qv.value || '%'
+                            ) THEN 2
+                       WHEN EXISTS (
+                              SELECT 1
+                              FROM normalized_variants nv
+                              WHERE pa.alias_normalized LIKE '%' || nv.value || '%'
+                            )
+                         OR EXISTS (
+                              SELECT 1
+                              FROM query_variants qv
+                              WHERE pa.alias_text LIKE '%' || qv.value || '%'
+                                 OR pf.name_ja LIKE '%' || qv.value || '%'
+                                 OR pf.name_en LIKE '%' || qv.value || '%'
+                            ) THEN 3
                        ELSE 9
                      END) AS score
           FROM pokemon_forms pf
           LEFT JOIN types t1 ON t1.slug = pf.type1
           LEFT JOIN types t2 ON t2.slug = pf.type2
           LEFT JOIN pokemon_aliases pa ON pa.pokemon_form_id = pf.id
-          WHERE pa.alias_normalized = ?
-             OR pf.name_ja = ?
-             OR lower(pf.name_en) = lower(?)
-             OR pa.alias_text LIKE '%' || ? || '%'
-             OR pf.name_ja LIKE '%' || ? || '%'
-             OR pf.name_en LIKE '%' || ? || '%'
+          WHERE pa.alias_normalized IN (SELECT value FROM normalized_variants)
+             OR pf.name_ja IN (SELECT value FROM query_variants)
+             OR lower(pf.name_en) IN (SELECT lower(value) FROM query_variants)
+             OR EXISTS (
+                  SELECT 1
+                  FROM normalized_variants nv
+                  WHERE pa.alias_normalized LIKE '%' || nv.value || '%'
+                )
+             OR EXISTS (
+                  SELECT 1
+                  FROM query_variants qv
+                  WHERE pa.alias_text LIKE '%' || qv.value || '%'
+                     OR pf.name_ja LIKE '%' || qv.value || '%'
+                     OR pf.name_en LIKE '%' || qv.value || '%'
+                )
           GROUP BY pf.id, pf.name_ja, pf.name_en, pf.form_slug, pf.is_mega, pf.type1, pf.type2, t1.name_ja, t2.name_ja, pf.is_champions_available
         )
         SELECT *
@@ -487,7 +549,7 @@ def list_pokemon_search_results(conn: sqlite3.Connection, query: str, limit: int
                  name_en ASC
         LIMIT ?
         """,
-        (qn, q, q, q, q, q, qn, q, q, q, q, q, limit),
+        tuple(query_variants) + tuple(normalized_variants) + (limit,),
     ).fetchall()
     results = [dict(r) for r in rows]
     aliases_by_form = _load_alias_rows_by_form(conn, [int(row["id"]) for row in results])
@@ -500,9 +562,10 @@ def list_pokemon_search_results(conn: sqlite3.Connection, query: str, limit: int
 
 
 def list_pokemon_name_prefix_results(conn: sqlite3.Connection, query: str, limit: int = 8) -> list[dict[str, Any]]:
-    qn = normalize_text((query or "").strip())
-    if not qn:
+    normalized_variants = normalize_text_variants((query or "").strip())
+    if not normalized_variants:
         return []
+    normalized_variant_set = set(normalized_variants)
 
     rows = conn.execute(
         """
@@ -535,21 +598,21 @@ def list_pokemon_name_prefix_results(conn: sqlite3.Connection, query: str, limit
         for alias_row in alias_rows:
             alias_text = str(alias_row.get("alias_text") or "").strip()
             alias_normalized = normalize_text(alias_text)
-            if alias_normalized == qn:
+            if alias_normalized in normalized_variant_set:
                 score = 0
                 matched_alias = alias_text
                 break
-            if score is None and alias_normalized.startswith(qn):
+            if score is None and _matches_any_prefix(alias_normalized, normalized_variants):
                 score = 2
                 matched_alias = alias_text
 
-        if name_ja_normalized == qn and (score is None or score > 1):
+        if name_ja_normalized in normalized_variant_set and (score is None or score > 1):
             score = 1
-        elif name_ja_normalized.startswith(qn) and (score is None or score > 3):
+        elif _matches_any_prefix(name_ja_normalized, normalized_variants) and (score is None or score > 3):
             score = 3
-        elif name_en_normalized == qn and (score is None or score > 4):
+        elif name_en_normalized in normalized_variant_set and (score is None or score > 4):
             score = 4
-        elif name_en_normalized.startswith(qn) and (score is None or score > 5):
+        elif _matches_any_prefix(name_en_normalized, normalized_variants) and (score is None or score > 5):
             score = 5
 
         if score is None:

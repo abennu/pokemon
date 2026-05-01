@@ -4,6 +4,23 @@ import sqlite3
 from typing import Any
 
 from .db import find_pokemon_form_id, get_source_id
+from .slug import slugify_simple
+
+
+def has_japanese_text(text: str) -> bool:
+    return any(
+        ("\u3040" <= ch <= "\u309f")
+        or ("\u30a0" <= ch <= "\u30ff")
+        or ("\u3400" <= ch <= "\u4dbf")
+        or ("\u4e00" <= ch <= "\u9fff")
+        for ch in text
+    )
+
+
+def move_name_to_slug(move_name: str) -> str:
+    if has_japanese_text(move_name):
+        return move_name.strip().lower().replace(" ", "-")
+    return slugify_simple(move_name)
 
 
 def upsert_guide_article(conn: sqlite3.Connection, source_code: str, article: dict[str, Any]) -> tuple[int, int | None]:
@@ -65,7 +82,7 @@ def localize_ability_text(conn: sqlite3.Connection, ability_name: str | None) ->
 
 
 def ensure_move(conn: sqlite3.Connection, move_name: str) -> int:
-    slug = move_name.strip().lower().replace(" ", "-")
+    slug = move_name_to_slug(move_name)
     row = conn.execute(
         """
         SELECT id

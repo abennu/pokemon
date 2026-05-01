@@ -274,6 +274,19 @@ h3 code {
   border: 1px solid #e5e7eb;
   background: #f8fafc;
 }
+.reference-image-view {
+  overflow: auto;
+  margin-bottom: 24px;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: var(--shadow-soft);
+}
+.reference-image-view__image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
 .insight-item {
   border: 1px solid #e5e7eb;
   border-radius: 12px;
