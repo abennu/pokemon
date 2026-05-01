@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import sqlite3
+import re
 from typing import Any
 
 from .db import find_pokemon_form_id, get_source_id
-from .slug import slugify_simple
+from .slug import normalize_text, slugify_simple
+
+
+MEGA_ITEM_EXCLUSIONS = {"eviolite"}
 
 
 def has_japanese_text(text: str) -> bool:
@@ -81,6 +85,187 @@ def localize_ability_text(conn: sqlite3.Connection, ability_name: str | None) ->
     return row["name_ja"] if row else None
 
 
+def is_mega_item_text(item_name: str | None) -> bool:
+    text = str(item_name or "").strip()
+    if not text:
+        return False
+    normalized = normalize_text(text)
+    if normalized in MEGA_ITEM_EXCLUSIONS:
+        return False
+    if "ナイト" in text:
+        return True
+    return normalized.endswith("ite") or normalized.endswith("itex") or normalized.endswith("itey") or normalized.endswith("itez")
+
+
+def _desired_mega_form_slug(*values: Any) -> str | None:
+    for value in values:
+        text = str(value or "").strip()
+        normalized = normalize_text(str(value or ""))
+        if not normalized:
+            continue
+        lower_text = text.lower()
+        if re.search(r"(?:\s|[-_])x$", lower_text) or normalized.endswith("ナイトx") or normalized.endswith("itex"):
+            return "mega-x"
+        if re.search(r"(?:\s|[-_])y$", lower_text) or normalized.endswith("ナイトy") or normalized.endswith("itey"):
+            return "mega-y"
+        if re.search(r"(?:\s|[-_])z$", lower_text) or normalized.endswith("ナイトz") or normalized.endswith("itez"):
+            return "mega-z"
+    return None
+
+
+def _mega_form_id_matching_text(conn: sqlite3.Connection, *values: Any) -> int | None:
+    normalized_texts = [
+        normalize_text(str(value or ""))
+        for value in values
+        if normalize_text(str(value or ""))
+    ]
+    if not normalized_texts:
+        return None
+
+    rows = conn.execute(
+        """
+        SELECT pf.id,
+               pf.form_slug,
+               pa.alias_text
+        FROM pokemon_forms pf
+        JOIN pokemon_aliases pa ON pa.pokemon_form_id = pf.id
+        WHERE pf.is_mega = 1
+          AND pa.alias_source = 'form'
+        """
+    ).fetchall()
+    matches: list[tuple[int, int, int]] = []
+    desired_form_slug = _desired_mega_form_slug(*values)
+    for row in rows:
+        alias_normalized = normalize_text(row["alias_text"])
+        if not alias_normalized:
+            continue
+        if not any(alias_normalized in text for text in normalized_texts):
+            continue
+        form_rank = 0 if desired_form_slug and row["form_slug"] == desired_form_slug else 1
+        matches.append((form_rank, -len(alias_normalized), int(row["id"])))
+
+    if not matches:
+        return None
+    matches.sort()
+    return matches[0][2]
+
+
+def _mega_form_id_for_species(
+    conn: sqlite3.Connection,
+    pokemon_form_id: int | None,
+    *,
+    desired_form_slug: str | None,
+) -> int | None:
+    if pokemon_form_id is None:
+        return None
+    row = conn.execute(
+        """
+        SELECT species_slug
+        FROM pokemon_forms
+        WHERE id = ?
+        """,
+        (pokemon_form_id,),
+    ).fetchone()
+    if row is None:
+        return None
+
+    params: list[Any] = [row["species_slug"]]
+    form_order = "1"
+    if desired_form_slug:
+        form_order = "CASE WHEN form_slug = ? THEN 0 ELSE 1 END"
+        params.append(desired_form_slug)
+    params.append("mega")
+    mega_row = conn.execute(
+        f"""
+        SELECT id
+        FROM pokemon_forms
+        WHERE species_slug = ?
+          AND is_mega = 1
+        ORDER BY {form_order},
+                 CASE WHEN form_slug = ? THEN 0 ELSE 1 END,
+                 form_slug ASC,
+                 id ASC
+        LIMIT 1
+        """,
+        tuple(params),
+    ).fetchone()
+    return int(mega_row["id"]) if mega_row else None
+
+
+def _form_is_mega(conn: sqlite3.Connection, pokemon_form_id: int | None) -> bool:
+    if pokemon_form_id is None:
+        return False
+    row = conn.execute(
+        """
+        SELECT is_mega
+        FROM pokemon_forms
+        WHERE id = ?
+        """,
+        (pokemon_form_id,),
+    ).fetchone()
+    return bool(row and row["is_mega"])
+
+
+def _canonical_ability_text_for_form(conn: sqlite3.Connection, pokemon_form_id: int | None) -> str | None:
+    if pokemon_form_id is None:
+        return None
+    row = conn.execute(
+        """
+        SELECT COALESCE(a.name_ja, a.name_en) AS ability_name
+        FROM pokemon_abilities pa
+        JOIN abilities a ON a.id = pa.ability_id
+        WHERE pa.pokemon_form_id = ?
+        ORDER BY CASE pa.slot
+                   WHEN 'ability1' THEN 1
+                   WHEN 'ability2' THEN 2
+                   WHEN 'hidden' THEN 3
+                   ELSE 4
+                 END,
+                 a.id ASC
+        LIMIT 1
+        """,
+        (pokemon_form_id,),
+    ).fetchone()
+    return str(row["ability_name"]) if row and row["ability_name"] else None
+
+
+def normalize_guide_build_for_storage(
+    conn: sqlite3.Connection,
+    *,
+    pokemon_form_id: int | None,
+    pokemon_name_raw: str,
+    build: dict[str, Any],
+) -> tuple[int | None, str | None]:
+    build_name = build.get("build_name")
+    held_item_text = build.get("held_item_text")
+    matched_mega_form_id = _mega_form_id_matching_text(
+        conn,
+        pokemon_name_raw,
+        build_name,
+        held_item_text,
+    )
+    is_mega_build = matched_mega_form_id is not None or is_mega_item_text(
+        str(held_item_text or "")
+    )
+
+    build_form_id = pokemon_form_id
+    if matched_mega_form_id is not None:
+        build_form_id = matched_mega_form_id
+    elif is_mega_build:
+        species_mega_id = _mega_form_id_for_species(
+            conn,
+            pokemon_form_id,
+            desired_form_slug=_desired_mega_form_slug(build_name, held_item_text),
+        )
+        if species_mega_id is not None:
+            build_form_id = species_mega_id
+
+    ability_text = localize_ability_text(conn, build.get("ability_text"))
+    if is_mega_build and _form_is_mega(conn, build_form_id):
+        ability_text = _canonical_ability_text_for_form(conn, build_form_id) or ability_text
+    return build_form_id, ability_text
+
+
 def ensure_move(conn: sqlite3.Connection, move_name: str) -> int:
     slug = move_name_to_slug(move_name)
     row = conn.execute(
@@ -119,6 +304,12 @@ def replace_guide_builds(
     inserted = 0
     for idx, build in enumerate(builds, start=1):
         display_order = int(build.get("display_order") or idx)
+        build_form_id, ability_text = normalize_guide_build_for_storage(
+            conn,
+            pokemon_form_id=pokemon_form_id,
+            pokemon_name_raw=pokemon_name_raw,
+            build=build,
+        )
         conn.execute(
             """
             INSERT INTO guide_builds (
@@ -129,14 +320,14 @@ def replace_guide_builds(
             """,
             (
                 article_id,
-                pokemon_form_id,
+                build_form_id,
                 pokemon_name_raw,
                 build.get("build_name"),
                 display_order,
                 build.get("held_item_text"),
                 build.get("nature_text"),
                 build.get("ev_spread_text"),
-                localize_ability_text(conn, build.get("ability_text")),
+                ability_text,
                 build.get("stats_text"),
                 build.get("summary_text"),
                 build.get("source_anchor"),
