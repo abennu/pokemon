@@ -1934,6 +1934,247 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
         conn.close()
 
 
+def _battle_member_move_rows(conn: Any, team_build_id: int) -> list[dict[str, Any]]:
+    return fetchall_dicts(
+        conn,
+        """
+        SELECT tmm.team_build_member_id,
+               tmm.display_order,
+               tmm.move_name_raw,
+               tmm.pp_text,
+               COALESCE(
+                 (
+                   SELECT mm.name_ja
+                   FROM moves mm
+                   WHERE (
+                     lower(mm.name_en) = lower(tmm.move_name_raw)
+                     OR mm.name_ja = tmm.move_name_raw
+                     OR mm.slug = lower(replace(tmm.move_name_raw, ' ', '-'))
+                   )
+                     AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                   ORDER BY mm.id ASC
+                   LIMIT 1
+                 ),
+                 m.name_ja,
+                 tmm.move_name_raw
+               ) AS name_ja,
+               COALESCE(
+                 (
+                   SELECT mm.name_en
+                   FROM moves mm
+                   WHERE (
+                     lower(mm.name_en) = lower(tmm.move_name_raw)
+                     OR mm.name_ja = tmm.move_name_raw
+                     OR mm.slug = lower(replace(tmm.move_name_raw, ' ', '-'))
+                   )
+                     AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                   ORDER BY mm.id ASC
+                   LIMIT 1
+                 ),
+                 m.name_en,
+                 tmm.move_name_raw
+               ) AS name_en,
+               COALESCE(
+                 (
+                   SELECT mm.category
+                   FROM moves mm
+                   WHERE (
+                     lower(mm.name_en) = lower(tmm.move_name_raw)
+                     OR mm.name_ja = tmm.move_name_raw
+                     OR mm.slug = lower(replace(tmm.move_name_raw, ' ', '-'))
+                   )
+                     AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                   ORDER BY mm.id ASC
+                   LIMIT 1
+                 ),
+                 m.category,
+                 'unknown'
+               ) AS category,
+               COALESCE(
+                 (
+                   SELECT mm.move_type
+                   FROM moves mm
+                   WHERE (
+                     lower(mm.name_en) = lower(tmm.move_name_raw)
+                     OR mm.name_ja = tmm.move_name_raw
+                     OR mm.slug = lower(replace(tmm.move_name_raw, ' ', '-'))
+                   )
+                     AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                   ORDER BY mm.id ASC
+                   LIMIT 1
+                 ),
+                 m.move_type,
+                 ''
+               ) AS move_type,
+               COALESCE(
+                 (
+                   SELECT mm.short_effect
+                   FROM moves mm
+                   WHERE (
+                     lower(mm.name_en) = lower(tmm.move_name_raw)
+                     OR mm.name_ja = tmm.move_name_raw
+                     OR mm.slug = lower(replace(tmm.move_name_raw, ' ', '-'))
+                   )
+                     AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                   ORDER BY mm.id ASC
+                   LIMIT 1
+                 ),
+                 m.short_effect
+               ) AS short_effect,
+               COALESCE(
+                 (
+                   SELECT mm.power
+                   FROM moves mm
+                   WHERE (
+                     lower(mm.name_en) = lower(tmm.move_name_raw)
+                     OR mm.name_ja = tmm.move_name_raw
+                     OR mm.slug = lower(replace(tmm.move_name_raw, ' ', '-'))
+                   )
+                     AND COALESCE(mm.category, 'unknown') <> 'unknown'
+                   ORDER BY mm.id ASC
+                   LIMIT 1
+                 ),
+                 m.power
+               ) AS power,
+               t.name_ja AS move_type_ja
+        FROM team_build_member_moves tmm
+        LEFT JOIN moves m ON m.id = tmm.move_id
+        LEFT JOIN types t ON t.slug = COALESCE(
+          (
+            SELECT mm.move_type
+            FROM moves mm
+            WHERE (
+              lower(mm.name_en) = lower(tmm.move_name_raw)
+              OR mm.name_ja = tmm.move_name_raw
+              OR mm.slug = lower(replace(tmm.move_name_raw, ' ', '-'))
+            )
+              AND COALESCE(mm.category, 'unknown') <> 'unknown'
+            ORDER BY mm.id ASC
+            LIMIT 1
+          ),
+          m.move_type
+        )
+        WHERE tmm.team_build_member_id IN (
+          SELECT id FROM team_build_members WHERE team_build_id = ?
+        )
+        ORDER BY tmm.team_build_member_id ASC, tmm.display_order ASC
+        """,
+        (team_build_id,),
+    )
+
+
+def get_battle_team_payload(team_slug: str) -> dict[str, Any]:
+    conn = db_connect()
+    try:
+        team = get_team_build(conn, team_slug)
+        if team is None:
+            raise HTTPException(status_code=404, detail="構築が見つかりません")
+
+        member_rows = fetchall_dicts(
+            conn,
+            """
+            SELECT tm.*,
+                   pf.name_ja AS pokemon_name_ja,
+                   pf.name_en AS pokemon_name_en,
+                   pf.national_dex_no,
+                   pf.type1,
+                   pf.type2,
+                   t1.name_ja AS type1_ja,
+                   t2.name_ja AS type2_ja
+            FROM team_build_members tm
+            LEFT JOIN pokemon_forms pf ON pf.id = tm.pokemon_form_id
+            LEFT JOIN types t1 ON t1.slug = pf.type1
+            LEFT JOIN types t2 ON t2.slug = pf.type2
+            WHERE tm.team_build_id = ?
+            ORDER BY tm.slot_no ASC
+            """,
+            (int(team["id"]),),
+        )
+        move_rows_by_member: dict[int, list[dict[str, Any]]] = {}
+        for row in _battle_member_move_rows(conn, int(team["id"])):
+            move_rows_by_member.setdefault(int(row["team_build_member_id"]), []).append(row)
+
+        members: list[dict[str, Any]] = []
+        for row in member_rows:
+            pokemon_form_id = row.get("pokemon_form_id")
+            type_slugs = [slug for slug in (row.get("type1"), row.get("type2")) if slug]
+            moves = [
+                {
+                    **move_payload(move_row),
+                    "pp_text": display_name(move_row.get("pp_text")),
+                    "raw_name": display_name(move_row.get("move_name_raw")),
+                    "display_order": move_row.get("display_order"),
+                }
+                for move_row in move_rows_by_member.get(int(row["id"]), [])
+            ]
+            stat_points_text = display_name(row.get("display_stats_text"))
+            member_name = display_name(row.get("pokemon_name_raw"))
+            display_name_ja = display_name(row.get("pokemon_name_ja") or row.get("pokemon_name_raw"))
+            members.append(
+                {
+                    "member_id": int(row["id"]),
+                    "slot_no": int(row["slot_no"]),
+                    "pokemon": {
+                        "id": int(pokemon_form_id) if pokemon_form_id is not None else None,
+                        "name_ja": display_name_ja,
+                        "display_name_ja": member_name or display_name_ja,
+                        "name_en": row.get("pokemon_name_en"),
+                        "national_dex_no": row.get("national_dex_no"),
+                        "types": [
+                            {
+                                "slug": row["type1"],
+                                "label": row["type1_ja"],
+                                "icon_path": type_icon_path(row["type1"]),
+                            },
+                            *(
+                                [
+                                    {
+                                        "slug": row["type2"],
+                                        "label": row["type2_ja"],
+                                        "icon_path": type_icon_path(row["type2"]),
+                                    }
+                                ]
+                                if row.get("type2")
+                                else []
+                            ),
+                        ],
+                    },
+                    "build": {
+                        "build_id": f"team-member-{row['id']}",
+                        "title": "育成論1",
+                        "source_kind": "team",
+                        "source_label": "自分の構築",
+                        "held_item_text": display_name(row.get("held_item_text")),
+                        "ability_text": display_name(row.get("ability_text")),
+                        "ability_description": lookup_ability_description(conn, row.get("ability_text")),
+                        "nature_text": display_name(row.get("nature_text")),
+                        "base_stats_text": display_name(row.get("base_stats_text")),
+                        "stat_points_text": stat_points_text,
+                        "right_value_text": display_name(row.get("right_value_text")),
+                        "stats": parse_stats_text(stat_points_text),
+                        "moves": annotate_battle_moves(
+                            moves,
+                            build_stats_text=stat_points_text,
+                            attacker_types=set(str(slug) for slug in type_slugs),
+                        ),
+                        "note": display_name(row.get("notes_text")),
+                    },
+                }
+            )
+
+        return {
+            "team": {
+                "id": int(team["id"]),
+                "slug": team["slug"],
+                "name": team["name"],
+                "member_count": team.get("member_count"),
+            },
+            "members": members,
+        }
+    finally:
+        conn.close()
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     db_path = get_db_path()
@@ -1990,6 +2231,11 @@ def api_battle_pokemon(identifier: str) -> dict[str, Any]:
     return get_battle_pokemon_payload(identifier)
 
 
+@app.get("/api/battle-team/{team_slug}")
+def api_battle_team(team_slug: str) -> dict[str, Any]:
+    return get_battle_team_payload(team_slug)
+
+
 @app.get("/api/pokemon/{identifier}")
 def api_pokemon(identifier: str, format_code: str | None = None) -> dict[str, Any]:
     return get_pokemon_payload(identifier, format_code=format_code)
@@ -2040,7 +2286,9 @@ def battle_view(request: Request):
             "pokemon_forms": conn.execute("SELECT COUNT(*) AS c FROM pokemon_forms").fetchone()["c"],
             "guide_builds": conn.execute("SELECT COUNT(*) AS c FROM guide_builds").fetchone()["c"],
             "meta_snapshots": conn.execute("SELECT COUNT(*) AS c FROM meta_snapshots").fetchone()["c"],
+            "team_builds": conn.execute("SELECT COUNT(*) AS c FROM team_builds").fetchone()["c"],
         }
+        teams = list_team_builds(conn)
     finally:
         conn.close()
     return templates.TemplateResponse(
@@ -2049,6 +2297,7 @@ def battle_view(request: Request):
         context={
             "title": BATTLE_VIEW_TITLE,
             "counts": counts,
+            "teams": teams,
             "body_class": "battle-body",
         },
     )

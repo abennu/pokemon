@@ -1,64 +1,110 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="battle-shell">
-  <header class="battle-shell__title">対戦ビュー</header>
+  <header class="battle-control-panel">
+    <div class="battle-control-panel__grid">
+      <label class="battle-field">
+        <span class="battle-field__label">構築選択</span>
+        <select class="battle-select" data-team-select>
+          <option value="">構築を選択</option>
+          {% for team in teams %}
+            <option value="{{ team.slug }}">構築{{ loop.index }}</option>
+          {% endfor %}
+        </select>
+      </label>
 
-  <section class="battle-preset-bar" aria-label="保存したポケモン選択">
-    <label class="battle-preset-bar__label" for="battle-preset-select">保存した選択</label>
-    <div class="battle-preset-bar__controls">
-      <select id="battle-preset-select" class="battle-preset-bar__select" data-preset-select disabled>
-        <option value="">保存なし</option>
-      </select>
-      <input
-        class="battle-preset-bar__input"
-        type="text"
-        placeholder="保存名"
-        maxlength="40"
-        data-preset-name
-      >
-      <button type="button" class="battle-preset-bar__button" data-save-preset disabled>保存</button>
-      <button type="button" class="battle-preset-bar__button battle-preset-bar__button--plain" data-delete-preset disabled>削除</button>
-    </div>
-  </section>
-
-  <form class="battle-toolbar" data-battle-search-form>
-    <label class="battle-toolbar__label" for="battle-search-input">ポケモンを追加</label>
-    <div class="battle-toolbar__controls">
-      <div class="search-form__field battle-toolbar__field">
+      <div class="battle-selection-card battle-selection-card--defender">
+        <span class="battle-selection-card__label">守りポケモン + 育成論名</span>
+        <strong data-defender-summary>未選択</strong>
         <input
-          id="battle-search-input"
-          class="battle-toolbar__input"
-          type="text"
-          placeholder="例: ガブ / ガオ"
-          autocomplete="off"
-          aria-autocomplete="list"
-          aria-expanded="false"
-          aria-controls="battle-suggest-list"
-          data-battle-search-input
+          id="battle-defender-hp"
+          class="battle-input battle-input--number"
+          type="number"
+          min="1"
+          inputmode="numeric"
+          placeholder="HP"
+          aria-label="守りHP"
+          data-defender-hp
         >
-        <ul
-          id="battle-suggest-list"
-          class="search-suggest battle-search-suggest"
-          role="listbox"
-          hidden
-          data-battle-suggest
-        ></ul>
       </div>
-      <button type="button" class="battle-clear-button" data-clear-board disabled>クリア</button>
+
+      <section class="battle-attack-card" aria-label="ダメージ計算">
+        <div class="battle-attack-card__summary">
+          <span class="battle-selection-card__label">攻めのポケモン + 育成論名</span>
+          <strong data-attacker-summary>未選択</strong>
+        </div>
+        <div class="battle-rank-row">
+          <span class="battle-rank-row__move">技名</span>
+          <span class="battle-rank-row__label">ランク</span>
+          <button type="button" class="battle-step-button" data-rank-step="-1">-</button>
+          <input class="battle-input battle-input--rank" type="number" min="-6" max="6" value="0" aria-label="攻撃ランク" data-attack-rank>
+          <button type="button" class="battle-step-button" data-rank-step="1">+</button>
+        </div>
+        <div class="battle-modifier-group" aria-label="状態">
+          <button type="button" class="battle-modifier" data-modifier="burn" aria-pressed="false">やけど</button>
+          <button type="button" class="battle-modifier" data-modifier="helping-hand" aria-pressed="false">てだすけ</button>
+          <button type="button" class="battle-modifier" data-modifier="charge" aria-pressed="false">じゅうでん</button>
+          <button type="button" class="battle-modifier" data-modifier="battery" aria-pressed="false">バッテリー</button>
+          <button type="button" class="battle-modifier" data-modifier="steel-spirit" aria-pressed="false">はがねのせいしん</button>
+          <button type="button" class="battle-modifier" data-modifier="flower-gift" aria-pressed="false">フラワーギフト</button>
+          <button type="button" class="battle-modifier" data-modifier="power-spot" aria-pressed="false">パワースポット</button>
+          <button type="button" class="battle-modifier" data-modifier="critical" aria-pressed="false">急所</button>
+          <button type="button" class="battle-modifier" data-modifier="screen" aria-pressed="false">壁</button>
+        </div>
+        <output class="battle-damage-result" data-damage-result>攻めの技と守りポケモンを選択してください。</output>
+      </section>
+
+      <form class="battle-add-form" data-battle-search-form>
+        <label class="battle-field battle-field--search" for="battle-search-input">
+          <span class="battle-field__label">ポケモンを追加</span>
+          <span class="search-form__field battle-add-form__field">
+            <input
+              id="battle-search-input"
+              class="battle-input battle-input--search"
+              type="text"
+              placeholder="例: ガブ/ガオ"
+              autocomplete="off"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="battle-suggest-list"
+              data-battle-search-input
+            >
+            <ul
+              id="battle-suggest-list"
+              class="search-suggest battle-search-suggest"
+              role="listbox"
+              hidden
+              data-battle-suggest
+            ></ul>
+          </span>
+        </label>
+        <button type="button" class="battle-clear-button" data-clear-board disabled>x</button>
+      </form>
     </div>
-  </form>
+  </header>
 
-  <div class="battle-toolbar__meta-row battle-toolbar__meta-row--hidden" aria-hidden="true">
-    <p class="battle-toolbar__status" data-battle-count>未追加</p>
-    <p class="battle-toolbar__meta">図鑑 {{ counts.pokemon_forms }}体 / 育成論 {{ counts.guide_builds }}件 / とくせい・技はホバーで説明</p>
+  <div class="battle-workspace">
+    <aside class="battle-team-pane">
+      <div class="battle-pane-heading">
+        <h2>自分の構築</h2>
+        <span data-team-count>未選択</span>
+      </div>
+      <div class="battle-team-empty" data-team-empty>ヘッダから構築を選択すると、登録メンバーをここに表示します。</div>
+      <div class="battle-team-list" data-team-members hidden></div>
+    </aside>
+
+    <section class="battle-opponent-pane">
+      <div class="battle-pane-heading">
+        <h2>追加ポケモン</h2>
+        <span data-battle-count>未追加</span>
+      </div>
+      <section class="battle-wire-card battle-empty" data-battle-empty>
+        <h3>まだ追加されていません</h3>
+        <p>ヘッダの入力欄からポケモンを選ぶと、育成論カードをここへ追加します。</p>
+      </section>
+      <div class="battle-stack" data-battle-grid hidden></div>
+    </section>
   </div>
-
-  <section class="battle-wire-card battle-empty" data-battle-empty>
-    <h2>まだ追加されていません</h2>
-    <p>入力欄からポケモンを選ぶと、比較カードをここへ追加します。</p>
-  </section>
-
-  <div class="battle-stack" data-battle-grid hidden></div>
 </section>
 {% endblock %}
 
@@ -66,7 +112,7 @@
 <script>
 (() => {
   const storageKey = "pokechamp-battle-board";
-  const presetStorageKey = "pokechamp-battle-board-presets";
+  const teamStorageKey = "pokechamp-battle-team";
   const form = document.querySelector("[data-battle-search-form]");
   const input = document.querySelector("[data-battle-search-input]");
   const suggestList = document.querySelector("[data-battle-suggest]");
@@ -74,10 +120,16 @@
   const emptyState = document.querySelector("[data-battle-empty]");
   const clearButton = document.querySelector("[data-clear-board]");
   const boardCount = document.querySelector("[data-battle-count]");
-  const presetSelect = document.querySelector("[data-preset-select]");
-  const presetNameInput = document.querySelector("[data-preset-name]");
-  const savePresetButton = document.querySelector("[data-save-preset]");
-  const deletePresetButton = document.querySelector("[data-delete-preset]");
+  const teamSelect = document.querySelector("[data-team-select]");
+  const teamMembers = document.querySelector("[data-team-members]");
+  const teamEmpty = document.querySelector("[data-team-empty]");
+  const teamCount = document.querySelector("[data-team-count]");
+  const defenderSummary = document.querySelector("[data-defender-summary]");
+  const attackerSummary = document.querySelector("[data-attacker-summary]");
+  const defenderHpInput = document.querySelector("[data-defender-hp]");
+  const attackRankInput = document.querySelector("[data-attack-rank]");
+  const damageResult = document.querySelector("[data-damage-result]");
+  const modifierButtons = Array.from(document.querySelectorAll("[data-modifier]"));
   if (
     !form ||
     !input ||
@@ -86,21 +138,87 @@
     !emptyState ||
     !clearButton ||
     !boardCount ||
-    !presetSelect ||
-    !presetNameInput ||
-    !savePresetButton ||
-    !deletePresetButton
+    !teamSelect ||
+    !teamMembers ||
+    !teamEmpty ||
+    !teamCount ||
+    !defenderSummary ||
+    !attackerSummary ||
+    !defenderHpInput ||
+    !attackRankInput ||
+    !damageResult
   ) {
     return;
   }
+
+  const TYPE_CHART = {
+    normal: { rock: 0.5, ghost: 0, steel: 0.5 },
+    fire: { fire: 0.5, water: 0.5, grass: 2, ice: 2, bug: 2, rock: 0.5, dragon: 0.5, steel: 2 },
+    water: { fire: 2, water: 0.5, grass: 0.5, ground: 2, rock: 2, dragon: 0.5 },
+    electric: { water: 2, electric: 0.5, grass: 0.5, ground: 0, flying: 2, dragon: 0.5 },
+    grass: { fire: 0.5, water: 2, grass: 0.5, poison: 0.5, ground: 2, flying: 0.5, bug: 0.5, rock: 2, dragon: 0.5, steel: 0.5 },
+    ice: { fire: 0.5, water: 0.5, grass: 2, ice: 0.5, ground: 2, flying: 2, dragon: 2, steel: 0.5 },
+    fighting: { normal: 2, ice: 2, poison: 0.5, flying: 0.5, psychic: 0.5, bug: 0.5, rock: 2, ghost: 0, dark: 2, steel: 2, fairy: 0.5 },
+    poison: { grass: 2, poison: 0.5, ground: 0.5, rock: 0.5, ghost: 0.5, steel: 0, fairy: 2 },
+    ground: { fire: 2, electric: 2, grass: 0.5, poison: 2, flying: 0, bug: 0.5, rock: 2, steel: 2 },
+    flying: { electric: 0.5, grass: 2, fighting: 2, bug: 2, rock: 0.5, steel: 0.5 },
+    psychic: { fighting: 2, poison: 2, psychic: 0.5, dark: 0, steel: 0.5 },
+    bug: { fire: 0.5, grass: 2, fighting: 0.5, poison: 0.5, flying: 0.5, psychic: 2, ghost: 0.5, dark: 2, steel: 0.5, fairy: 0.5 },
+    rock: { fire: 2, ice: 2, fighting: 0.5, ground: 0.5, flying: 2, bug: 2, steel: 0.5 },
+    ghost: { normal: 0, psychic: 2, ghost: 2, dark: 0.5 },
+    dragon: { dragon: 2, steel: 0.5, fairy: 0 },
+    dark: { fighting: 0.5, psychic: 2, ghost: 2, dark: 0.5, fairy: 0.5 },
+    steel: { fire: 0.5, water: 0.5, electric: 0.5, ice: 2, rock: 2, steel: 0.5, fairy: 2 },
+    fairy: { fire: 0.5, fighting: 2, poison: 0.5, dragon: 2, dark: 2, steel: 0.5 },
+  };
+
+  const STAT_ALIASES = new Map([
+    ["hp", "hp"],
+    ["h", "hp"],
+    ["こうげき", "atk"],
+    ["攻撃", "atk"],
+    ["attack", "atk"],
+    ["atk", "atk"],
+    ["a", "atk"],
+    ["ぼうぎょ", "def"],
+    ["防御", "def"],
+    ["defense", "def"],
+    ["def", "def"],
+    ["b", "def"],
+    ["とくこう", "spa"],
+    ["特攻", "spa"],
+    ["specialattack", "spa"],
+    ["spattack", "spa"],
+    ["spatk", "spa"],
+    ["spa", "spa"],
+    ["c", "spa"],
+    ["とくぼう", "spd"],
+    ["特防", "spd"],
+    ["specialdefense", "spd"],
+    ["spdefense", "spd"],
+    ["spdef", "spd"],
+    ["spd", "spd"],
+    ["d", "spd"],
+    ["すばやさ", "spe"],
+    ["素早さ", "spe"],
+    ["speed", "spe"],
+    ["spe", "spe"],
+    ["s", "spe"],
+  ]);
 
   let suggestions = [];
   let activeIndex = -1;
   let requestId = 0;
   let controller = null;
   let blurTimer = null;
+  let boardEntries = [];
+  let currentTeamPayload = null;
+  let selectedDefender = null;
+  let selectedAttacker = null;
+  let selectedMove = null;
   const cardMap = new Map();
-  let savedPresets = [];
+  const boardPayloads = new Map();
+  const activeModifiers = new Set();
 
   const escapeHtml = (value) =>
     String(value ?? "")
@@ -126,6 +244,45 @@
     return ` data-tooltip="${escaped}" title="${escaped}" tabindex="0"`;
   };
 
+  const canonicalStatKey = (label) => {
+    const compact = String(label ?? "")
+      .trim()
+      .replaceAll(/[\s_/\-]+/g, "")
+      .toLowerCase()
+      .replaceAll("specialattack", "spa")
+      .replaceAll("specialdefense", "spd")
+      .replaceAll("spattack", "spa")
+      .replaceAll("spdefense", "spd")
+      .replaceAll("spdef", "spd");
+    return STAT_ALIASES.get(compact) ?? null;
+  };
+
+  const parseStatsText = (value) => {
+    const stats = {};
+    String(value ?? "")
+      .split("/")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .forEach((part) => {
+        const match = part.match(/^([A-Za-z\u3040-\u30ff\u3400-\u9fff]+)\s*([0-9]+)/);
+        if (!match) {
+          return;
+        }
+        const statKey = canonicalStatKey(match[1]);
+        if (statKey) {
+          stats[statKey] = Number(match[2]);
+        }
+      });
+    return stats;
+  };
+
+  const buildStats = (build) => {
+    if (build?.stats && typeof build.stats === "object") {
+      return { ...build.stats };
+    }
+    return parseStatsText(build?.stat_points_text || build?.stats_text || build?.display_stats_text);
+  };
+
   const formatBattleStatsHtml = (value) => {
     const text = String(value ?? "").trim();
     if (!text) {
@@ -134,10 +291,15 @@
     const labelMap = new Map([
       ["HP", "H"],
       ["こうげき", "A"],
+      ["攻撃", "A"],
       ["ぼうぎょ", "B"],
+      ["防御", "B"],
       ["とくこう", "C"],
+      ["特攻", "C"],
       ["とくぼう", "D"],
+      ["特防", "D"],
       ["すばやさ", "S"],
+      ["素早さ", "S"],
     ]);
     const parts = text
       .split("/")
@@ -161,6 +323,18 @@
       .join("");
   };
 
+  const formatMoveMeta = (move) => {
+    const pieces = [
+      move?.category_label,
+      move?.power ? `威力${move.power}` : "",
+      move?.pp_text ? `PP ${move.pp_text}` : "",
+    ].filter(Boolean);
+    return pieces.join(" / ");
+  };
+
+  const pokemonTypeSlugs = (pokemon) =>
+    (pokemon?.types ?? []).map((type) => String(type?.slug ?? "").trim()).filter(Boolean);
+
   const normalizeBoardEntries = (items) => {
     const entries = [];
     const seen = new Set();
@@ -182,10 +356,7 @@
   function loadBoardEntries() {
     try {
       const raw = window.localStorage.getItem(storageKey);
-      if (!raw) {
-        return [];
-      }
-      return normalizeBoardEntries(JSON.parse(raw));
+      return raw ? normalizeBoardEntries(JSON.parse(raw)) : [];
     } catch (error) {
       return [];
     }
@@ -205,18 +376,19 @@
     );
   }
 
-  const mergeBoardEntries = (baseEntries, extraEntries) => {
-    return normalizeBoardEntries([...extraEntries, ...baseEntries]);
-  };
+  const mergeBoardEntries = (baseEntries, extraEntries) =>
+    normalizeBoardEntries([...extraEntries, ...baseEntries]);
 
   const persistBoard = () => {
     window.localStorage.setItem(storageKey, JSON.stringify(boardEntries));
   };
 
+  const hasEntry = (id) => boardEntries.some((entry) => entry.id === String(id));
+
   const queryParams = new URLSearchParams(window.location.search);
   const queryBoardEntries = loadBoardEntriesFromQuery(queryParams);
   const shouldReplaceFromQuery = queryBoardEntries.length > 0 && queryParams.get("replace") === "1";
-  let boardEntries = shouldReplaceFromQuery
+  boardEntries = shouldReplaceFromQuery
     ? queryBoardEntries
     : mergeBoardEntries(loadBoardEntries(), queryBoardEntries);
   persistBoard();
@@ -224,92 +396,12 @@
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash}`);
   }
 
-  const formatPresetName = (entries) => {
-    const normalized = normalizeBoardEntries(entries);
-    const names = normalized
-      .slice(0, 3)
-      .map((entry) => entry.name_ja || `No.${entry.id}`)
-      .filter(Boolean);
-    const suffix = normalized.length > 3 ? ` ほか${normalized.length - 3}体` : "";
-    return names.length ? `${names.join(" / ")}${suffix}` : "未選択";
-  };
-
-  const createPresetId = () => `preset-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-  const normalizePreset = (preset, index) => {
-    const entries = normalizeBoardEntries(preset?.entries);
-    if (!entries.length) {
-      return null;
-    }
-    const id = String(preset?.id ?? `preset-${index}`).trim() || `preset-${index}`;
-    return {
-      id,
-      name: String(preset?.name ?? "").trim() || formatPresetName(entries),
-      entries,
-      updated_at: String(preset?.updated_at ?? "").trim(),
-    };
-  };
-
-  function loadSavedPresets() {
-    try {
-      const raw = window.localStorage.getItem(presetStorageKey);
-      if (!raw) {
-        return [];
-      }
-      const parsed = JSON.parse(raw);
-      const rows = Array.isArray(parsed) ? parsed : parsed?.presets;
-      const seen = new Set();
-      return (Array.isArray(rows) ? rows : [])
-        .map((row, index) => normalizePreset(row, index))
-        .filter((preset) => {
-          if (!preset || seen.has(preset.id)) {
-            return false;
-          }
-          seen.add(preset.id);
-          return true;
-        });
-    } catch (error) {
-      return [];
-    }
-  }
-
-  const persistSavedPresets = () => {
-    window.localStorage.setItem(presetStorageKey, JSON.stringify(savedPresets));
-  };
-
-  const getSelectedPreset = () =>
-    savedPresets.find((preset) => preset.id === String(presetSelect.value ?? "")) ?? null;
-
-  const updatePresetControls = () => {
-    presetSelect.disabled = savedPresets.length === 0;
-    savePresetButton.disabled = boardEntries.length === 0;
-    deletePresetButton.disabled = !getSelectedPreset();
-  };
-
-  const renderPresetOptions = (selectedId = presetSelect.value) => {
-    const selectedExists = savedPresets.some((preset) => preset.id === selectedId);
-    presetSelect.innerHTML = [
-      '<option value="">保存なし</option>',
-      ...savedPresets.map(
-        (preset) =>
-          `<option value="${escapeHtml(preset.id)}">${escapeHtml(preset.name)} (${preset.entries.length}体)</option>`
-      ),
-    ].join("");
-    presetSelect.value = selectedExists ? selectedId : "";
-    updatePresetControls();
-  };
-
-  savedPresets = loadSavedPresets();
-
-  const hasEntry = (id) => boardEntries.some((entry) => entry.id === String(id));
-
   const setBoardCount = () => {
     const count = boardEntries.length;
-    boardCount.textContent = count ? `${count}体を比較中` : "未追加";
+    boardCount.textContent = count ? `${count}体` : "未追加";
     clearButton.disabled = count === 0;
     emptyState.hidden = count !== 0;
     boardGrid.hidden = count === 0;
-    updatePresetControls();
   };
 
   const closeSuggestions = () => {
@@ -461,7 +553,29 @@
     `;
   };
 
-  const renderMoves = (moves) => {
+  const renderMoveButton = ({ move, moveIndex, key, datasetPrefix = "" }) => {
+    const typeIcon = move.type_icon_path
+      ? `<img class="battle-move__type" src="${escapeHtml(move.type_icon_path)}" alt="${escapeHtml(move.type_label ?? "")}">`
+      : '<span class="battle-move__type battle-move__type--placeholder"></span>';
+    const categoryIcon = move.category_icon_path
+      ? `<img class="battle-move__category" src="${escapeHtml(move.category_icon_path)}" alt="${escapeHtml(move.category_label ?? "")}">`
+      : "";
+    const attrs = datasetPrefix
+      ? `${datasetPrefix} data-move-index="${moveIndex}"`
+      : `data-move-select data-move-index="${moveIndex}"`;
+    return `
+      <button type="button" class="battle-move" ${attrs} data-select-key="${escapeHtml(key)}"${tooltipAttrs(move.description)}>
+        ${typeIcon}
+        ${categoryIcon}
+        <span class="battle-move__name-row">
+          <span class="battle-move__name">${escapeHtml(move.name ?? "-")}</span>
+          ${move?.damage_text ? `<span class="battle-move__damage">${escapeHtml(move.damage_text)}</span>` : ""}
+        </span>
+      </button>
+    `;
+  };
+
+  const renderMoves = (moves, keyPrefix, datasetPrefix = "") => {
     if (!moves?.length) {
       return '<p class="battle-sheet__empty">技データなし</p>';
     }
@@ -469,31 +583,23 @@
       <div class="battle-move-grid">
         ${moves
           .slice(0, 4)
-          .map((move) => {
-            const typeIcon = move.type_icon_path
-              ? `<img class="battle-move__type" src="${escapeHtml(move.type_icon_path)}" alt="${escapeHtml(move.type_label ?? "")}">`
-              : '<span class="battle-move__type battle-move__type--placeholder"></span>';
-            return `
-              <div class="battle-move"${tooltipAttrs(move.description)}>
-                ${typeIcon}
-                <img
-                  class="battle-move__category"
-                  src="${escapeHtml(move.category_icon_path)}"
-                  alt="${escapeHtml(move.category_label ?? "")}"
-                >
-                <span class="battle-move__name-row">
-                  <span class="battle-move__name">${escapeHtml(move.name ?? "-")}</span>
-                  ${move?.damage_text ? `<span class="battle-move__damage">${escapeHtml(move.damage_text)}</span>` : ""}
-                </span>
-              </div>
-            `;
-          })
+          .map((move, moveIndex) =>
+            renderMoveButton({
+              move,
+              moveIndex,
+              key: `${keyPrefix}:move:${moveIndex}:${move?.name ?? ""}`,
+              datasetPrefix,
+            })
+          )
           .join("")}
       </div>
     `;
   };
 
-  const renderBuild = (build, index, abilities) => {
+  const buildSelectKey = (source, pokemon, build, index, sourceId = "") =>
+    `${source}:${sourceId || pokemon?.id || "unknown"}:${build?.build_id ?? index}`;
+
+  const renderBuild = (build, index, abilities, pokemon, source, sourceId = "") => {
     const sourceLabel = String(build?.source_label ?? "").replace(/\s*育成論$/, "").trim();
     const abilityDescription = resolveAbilityDescription(build, abilities);
     const heldItemDescription = String(build?.held_item_description ?? "").trim();
@@ -508,22 +614,21 @@
     const statsLine = statPointsText
       ? `<p class="battle-build__stats">${formatBattleStatsHtml(statPointsText)}</p>`
       : "";
+    const key = buildSelectKey(source, pokemon, build, index, sourceId);
 
     return `
       <section class="battle-build">
-        <div class="battle-build__heading">
-          <div class="battle-build__heading-main">
-            <span class="battle-build__index">育成論${index + 1}</span>
-          </div>
+        <button type="button" class="battle-build__select" data-build-select data-build-index="${index}" data-select-key="${escapeHtml(key)}">
+          <span class="battle-build__index">育成論${index + 1}</span>
           ${sourceLabel ? `<span class="battle-build__source">${escapeHtml(sourceLabel)}</span>` : ""}
-        </div>
+        </button>
         <div class="battle-build__summary-row">
           <span>${heldItemText}</span>
           <span>${natureText}</span>
           ${abilityText}
         </div>
         ${statsLine}
-        ${renderMoves(build.moves ?? [])}
+        ${renderMoves(build.moves ?? [], key)}
       </section>
     `;
   };
@@ -545,7 +650,7 @@
     article.innerHTML = `
       <div class="battle-sheet__error-row">
         <div>
-          <h2 class="battle-sheet__error-title">${displayText(entry.name_ja, `No.${entry.id}`)}</h2>
+          <h3 class="battle-sheet__error-title">${displayText(entry.name_ja, `No.${entry.id}`)}</h3>
           <p class="battle-sheet__empty">情報の取得に失敗しました。</p>
         </div>
         <div class="battle-sheet__button-row">
@@ -575,13 +680,15 @@
       .filter(Boolean)
       .join("");
     const buildHtml = payload.builds?.length
-      ? payload.builds.map((build, index) => renderBuild(build, index, payload.abilities ?? [])).join("")
+      ? payload.builds
+          .map((build, index) => renderBuild(build, index, payload.abilities ?? [], pokemon, "board"))
+          .join("")
       : `<p class="battle-sheet__empty">${escapeHtml(payload.empty_message ?? "育成論データなし")}</p>`;
 
     article.innerHTML = `
       <div class="battle-sheet__layout">
         <aside class="battle-sheet__pokemon">
-          <h2 class="battle-sheet__name">${escapeHtml(pokemon.display_name_ja ?? pokemon.name_ja ?? "-")}</h2>
+          <h3 class="battle-sheet__name">${escapeHtml(pokemon.display_name_ja ?? pokemon.name_ja ?? "-")}</h3>
           <div class="battle-sheet__types">${typeIcons || '<span class="battle-sheet__type-fallback">-</span>'}</div>
           ${renderWeaknessGroups(payload.weakness_groups ?? [])}
         </aside>
@@ -598,6 +705,203 @@
     return article;
   };
 
+  const renderTeamMember = (member) => {
+    const pokemon = member.pokemon ?? {};
+    const build = member.build ?? {};
+    const key = buildSelectKey("team", pokemon, build, 0, member.member_id);
+    const typeIcons = (pokemon.types ?? [])
+      .map((type) => {
+        const label = escapeHtml(type?.label ?? "");
+        const iconPath = String(type?.icon_path ?? "").trim();
+        if (!iconPath) {
+          return label ? `<span class="battle-sheet__type-fallback">${label}</span>` : "";
+        }
+        return `<img class="battle-sheet__type-icon" src="${escapeHtml(iconPath)}" alt="${label}" title="${label}">`;
+      })
+      .filter(Boolean)
+      .join("");
+    const meta = [build.held_item_text, build.nature_text, build.ability_text].filter(Boolean).join(" / ");
+    return `
+      <article class="battle-team-member" data-member-id="${escapeHtml(String(member.member_id))}">
+        <div class="battle-team-member__side">
+          <h3>${escapeHtml(pokemon.display_name_ja ?? pokemon.name_ja ?? "-")}</h3>
+          <div class="battle-sheet__types">${typeIcons || '<span class="battle-sheet__type-fallback">-</span>'}</div>
+          ${build.base_stats_text ? `<p class="battle-team-member__small">種族値 ${escapeHtml(build.base_stats_text)}</p>` : ""}
+          ${build.right_value_text ? `<p class="battle-team-member__small">SP ${escapeHtml(build.right_value_text)}</p>` : ""}
+        </div>
+        <div class="battle-team-member__main">
+          <button type="button" class="battle-build__select" data-team-build data-select-key="${escapeHtml(key)}">
+            <span class="battle-build__index">育成論1</span>
+            <span class="battle-build__source">自分の構築</span>
+          </button>
+          ${meta ? `<p class="battle-team-member__meta">${escapeHtml(meta)}</p>` : ""}
+          ${build.stat_points_text ? `<p class="battle-build__stats">${formatBattleStatsHtml(build.stat_points_text)}</p>` : ""}
+          ${renderMoves(build.moves ?? [], key, "data-team-move")}
+        </div>
+      </article>
+    `;
+  };
+
+  const updateSelectionMarkers = () => {
+    document.querySelectorAll("[data-select-key]").forEach((node) => {
+      const key = String(node.getAttribute("data-select-key") ?? "");
+      node.classList.toggle("is-defender", Boolean(selectedDefender && selectedDefender.key === key));
+      node.classList.toggle("is-attacker", Boolean(selectedMove && selectedMove.key === key));
+    });
+  };
+
+  const selectionFromBuild = ({ key, source, pokemon, build }) => ({
+    key,
+    source,
+    pokemonId: pokemon?.id ?? null,
+    pokemonName: String(pokemon?.display_name_ja ?? pokemon?.name_ja ?? "-"),
+    types: pokemonTypeSlugs(pokemon),
+    buildName: String(build?.title ?? "育成論1"),
+    item: String(build?.held_item_text ?? ""),
+    nature: String(build?.nature_text ?? ""),
+    ability: String(build?.ability_text ?? ""),
+    stats: buildStats(build),
+  });
+
+  const updateSelectionText = () => {
+    defenderSummary.textContent = selectedDefender
+      ? `${selectedDefender.pokemonName} / ${selectedDefender.buildName}`
+      : "未選択";
+    attackerSummary.textContent =
+      selectedAttacker && selectedMove
+        ? `${selectedAttacker.pokemonName} / ${selectedAttacker.buildName} / ${selectedMove.move?.name ?? "-"}`
+        : "未選択";
+  };
+
+  const selectDefender = (selection) => {
+    selectedDefender = selection;
+    const hp = Number(selection?.stats?.hp);
+    if (Number.isFinite(hp) && hp > 0) {
+      defenderHpInput.value = String(hp);
+    }
+    updateSelectionText();
+    updateSelectionMarkers();
+    updateDamage();
+  };
+
+  const selectAttacker = (selection, move, moveKey) => {
+    selectedAttacker = selection;
+    selectedMove = { key: moveKey, move };
+    updateSelectionText();
+    updateSelectionMarkers();
+    updateDamage();
+  };
+
+  const rankMultiplier = (stage) => {
+    const rank = Math.max(-6, Math.min(6, Number(stage) || 0));
+    return rank >= 0 ? (2 + rank) / 2 : 2 / (2 - rank);
+  };
+
+  const typeEffectiveness = (moveType, defenderTypes) => {
+    const chart = TYPE_CHART[String(moveType ?? "").trim()] ?? {};
+    return defenderTypes.reduce((value, type) => value * (chart[type] ?? 1), 1);
+  };
+
+  const modifierMultiplier = (move) => {
+    let value = 1;
+    const category = String(move?.category ?? "");
+    const moveType = String(move?.move_type ?? "");
+    if (activeModifiers.has("burn") && category === "physical") {
+      value *= 0.5;
+    }
+    if (activeModifiers.has("helping-hand")) {
+      value *= 1.5;
+    }
+    if (activeModifiers.has("charge") && moveType === "electric") {
+      value *= 2;
+    }
+    if (activeModifiers.has("battery") && category === "special") {
+      value *= 1.3;
+    }
+    if (activeModifiers.has("steel-spirit") && moveType === "steel") {
+      value *= 1.5;
+    }
+    if (activeModifiers.has("flower-gift") && category === "physical") {
+      value *= 1.5;
+    }
+    if (activeModifiers.has("power-spot")) {
+      value *= 1.3;
+    }
+    if (activeModifiers.has("critical")) {
+      value *= 1.5;
+    }
+    if (activeModifiers.has("screen") && category !== "status") {
+      value *= 0.5;
+    }
+    return value;
+  };
+
+  const koText = (minDamage, maxDamage, hp) => {
+    for (let hits = 1; hits <= 8; hits += 1) {
+      if (minDamage * hits >= hp) {
+        return `確定${hits}発`;
+      }
+      if (maxDamage * hits >= hp) {
+        return `乱数${hits}発`;
+      }
+    }
+    return "9発以上";
+  };
+
+  function updateDamage() {
+    const move = selectedMove?.move;
+    if (!selectedAttacker || !selectedDefender || !move) {
+      damageResult.textContent = "攻めの技と守りポケモンを選択してください。";
+      return;
+    }
+    const category = String(move.category ?? "unknown");
+    const power = Number(move.power);
+    if (!["physical", "special"].includes(category) || !Number.isFinite(power) || power <= 0) {
+      damageResult.textContent = `${move.name ?? "選択技"} は計算対象外です。`;
+      return;
+    }
+
+    const attackKey = category === "physical" ? "atk" : "spa";
+    const defenseKey = category === "physical" ? "def" : "spd";
+    const attackBase = Number(selectedAttacker.stats?.[attackKey]);
+    const defenseBase = Number(selectedDefender.stats?.[defenseKey]);
+    const defenderHp = Number(defenderHpInput.value);
+    if (
+      !Number.isFinite(attackBase) ||
+      attackBase <= 0 ||
+      !Number.isFinite(defenseBase) ||
+      defenseBase <= 0 ||
+      !Number.isFinite(defenderHp) ||
+      defenderHp <= 0
+    ) {
+      damageResult.textContent = "攻守の能力値と守りHPが足りません。";
+      return;
+    }
+
+    const attackRank = Math.max(-6, Math.min(6, Number(attackRankInput.value) || 0));
+    if (String(attackRankInput.value) !== String(attackRank)) {
+      attackRankInput.value = String(attackRank);
+    }
+    const attack = Math.max(1, Math.floor(attackBase * rankMultiplier(attackRank)));
+    const baseDamage = Math.floor(Math.floor((22 * power * attack) / defenseBase) / 50) + 2;
+    const stab = selectedAttacker.types.includes(String(move.move_type ?? "")) ? 1.5 : 1;
+    const type = typeEffectiveness(move.move_type, selectedDefender.types);
+    const modifier = modifierMultiplier(move);
+    const rolls = Array.from({ length: 16 }, (_, index) => {
+      const random = (85 + index) / 100;
+      return Math.max(1, Math.floor(baseDamage * stab * type * modifier * random));
+    });
+    const minDamage = Math.min(...rolls);
+    const maxDamage = Math.max(...rolls);
+    const minPct = ((minDamage / defenderHp) * 100).toFixed(1);
+    const maxPct = ((maxDamage / defenderHp) * 100).toFixed(1);
+    damageResult.innerHTML = `
+      <span class="battle-damage-result__main">${escapeHtml(move.name)}: ${minDamage}-${maxDamage}</span>
+      <span>${minPct}-${maxPct}% / ${koText(minDamage, maxDamage, defenderHp)}</span>
+      <span>相性 ${formatMultiplierLabel(type)} / 補正 x${modifier.toFixed(2).replace(/\.00$/, "")}</span>
+    `;
+  }
+
   const replaceCard = (id, nextCard) => {
     const current = cardMap.get(String(id));
     if (current) {
@@ -607,6 +911,7 @@
     }
     cardMap.set(String(id), nextCard);
     setBoardCount();
+    updateSelectionMarkers();
   };
 
   const flashCard = (id) => {
@@ -622,6 +927,19 @@
     }, 1200);
   };
 
+  const clearSelectionForBoardId = (id) => {
+    const pokemonId = Number(id);
+    if (selectedDefender?.source === "board" && selectedDefender.pokemonId === pokemonId) {
+      selectedDefender = null;
+    }
+    if (selectedAttacker?.source === "board" && selectedAttacker.pokemonId === pokemonId) {
+      selectedAttacker = null;
+      selectedMove = null;
+    }
+    updateSelectionText();
+    updateDamage();
+  };
+
   const removePokemon = (id) => {
     const key = String(id);
     boardEntries = boardEntries.filter((entry) => entry.id !== key);
@@ -631,7 +949,10 @@
       card.remove();
       cardMap.delete(key);
     }
+    boardPayloads.delete(key);
+    clearSelectionForBoardId(key);
     setBoardCount();
+    updateSelectionMarkers();
   };
 
   const fetchBattlePokemon = async (entry) => {
@@ -658,6 +979,7 @@
         };
         persistBoard();
       }
+      boardPayloads.set(String(entry.id), payload);
       replaceCard(entry.id, createBattleCard(payload));
       flashCard(entry.id);
     } catch (error) {
@@ -671,6 +993,7 @@
   const renderBoard = () => {
     cardMap.forEach((card) => card.remove());
     cardMap.clear();
+    boardPayloads.clear();
     setBoardCount();
     boardEntries.forEach((entry) => {
       const card = createLoadingCard(entry);
@@ -682,50 +1005,42 @@
     });
   };
 
-  const loadPreset = (preset) => {
-    if (!preset) {
-      updatePresetControls();
+  const loadTeam = async (teamSlug) => {
+    const slug = String(teamSlug ?? "").trim();
+    if (!slug) {
+      currentTeamPayload = null;
+      teamMembers.innerHTML = "";
+      teamMembers.hidden = true;
+      teamEmpty.hidden = false;
+      teamEmpty.textContent = "ヘッダから構築を選択すると、登録メンバーをここに表示します。";
+      teamCount.textContent = "未選択";
+      window.localStorage.removeItem(teamStorageKey);
       return;
     }
-    presetNameInput.value = preset.name;
-    boardEntries = normalizeBoardEntries(preset.entries);
-    persistBoard();
-    closeSuggestions();
-    renderBoard();
-  };
-
-  const saveCurrentPreset = () => {
-    const entries = normalizeBoardEntries(boardEntries);
-    if (!entries.length) {
-      return;
+    teamMembers.hidden = true;
+    teamEmpty.hidden = false;
+    teamEmpty.textContent = "構築を読み込み中です。";
+    try {
+      const response = await fetch(`/api/battle-team/${encodeURIComponent(slug)}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      currentTeamPayload = await response.json();
+      teamMembers.innerHTML = (currentTeamPayload.members ?? []).map(renderTeamMember).join("");
+      teamMembers.hidden = false;
+      teamEmpty.hidden = true;
+      teamEmpty.textContent = "";
+      teamCount.textContent = `${currentTeamPayload.members?.length ?? 0}体`;
+      window.localStorage.setItem(teamStorageKey, slug);
+      updateSelectionMarkers();
+    } catch (error) {
+      currentTeamPayload = null;
+      teamMembers.innerHTML = "";
+      teamMembers.hidden = true;
+      teamEmpty.hidden = false;
+      teamEmpty.textContent = "構築の取得に失敗しました。";
+      teamCount.textContent = "取得失敗";
     }
-    const selected = getSelectedPreset();
-    const preset = {
-      id: selected?.id || createPresetId(),
-      name: String(presetNameInput.value ?? "").trim() || formatPresetName(entries),
-      entries,
-      updated_at: new Date().toISOString(),
-    };
-    const index = selected ? savedPresets.findIndex((item) => item.id === selected.id) : -1;
-    if (index >= 0) {
-      savedPresets[index] = preset;
-    } else {
-      savedPresets.unshift(preset);
-    }
-    persistSavedPresets();
-    renderPresetOptions(preset.id);
-    presetNameInput.value = preset.name;
-  };
-
-  const deleteSelectedPreset = () => {
-    const selected = getSelectedPreset();
-    if (!selected) {
-      return;
-    }
-    savedPresets = savedPresets.filter((preset) => preset.id !== selected.id);
-    persistSavedPresets();
-    presetNameInput.value = "";
-    renderPresetOptions("");
   };
 
   const addPokemon = async (row) => {
@@ -755,16 +1070,8 @@
     void addPokemon(row);
   };
 
-  presetSelect.addEventListener("change", () => {
-    loadPreset(getSelectedPreset());
-  });
-
-  savePresetButton.addEventListener("click", () => {
-    saveCurrentPreset();
-  });
-
-  deletePresetButton.addEventListener("click", () => {
-    deleteSelectedPreset();
+  teamSelect.addEventListener("change", () => {
+    void loadTeam(teamSelect.value);
   });
 
   input.addEventListener("input", () => {
@@ -842,6 +1149,82 @@
       if (entry) {
         void fetchBattlePokemon(entry);
       }
+      return;
+    }
+    const moveButton = event.target.closest("[data-move-select]");
+    if (moveButton) {
+      const article = moveButton.closest("[data-pokemon-id]");
+      const payload = boardPayloads.get(String(article?.dataset.pokemonId ?? ""));
+      const buildIndex = Number(moveButton.closest(".battle-build")?.querySelector("[data-build-select]")?.dataset.buildIndex ?? "-1");
+      const moveIndex = Number(moveButton.dataset.moveIndex ?? "-1");
+      const build = payload?.builds?.[buildIndex];
+      const move = build?.moves?.[moveIndex];
+      if (payload?.pokemon && build && move) {
+        const buildKey = buildSelectKey("board", payload.pokemon, build, buildIndex);
+        selectAttacker(
+          selectionFromBuild({ key: buildKey, source: "board", pokemon: payload.pokemon, build }),
+          move,
+          String(moveButton.dataset.selectKey ?? "")
+        );
+      }
+      return;
+    }
+    const buildButton = event.target.closest("[data-build-select]");
+    if (buildButton) {
+      const article = buildButton.closest("[data-pokemon-id]");
+      const payload = boardPayloads.get(String(article?.dataset.pokemonId ?? ""));
+      const buildIndex = Number(buildButton.dataset.buildIndex ?? "-1");
+      const build = payload?.builds?.[buildIndex];
+      if (payload?.pokemon && build) {
+        selectDefender(
+          selectionFromBuild({
+            key: String(buildButton.dataset.selectKey ?? ""),
+            source: "board",
+            pokemon: payload.pokemon,
+            build,
+          })
+        );
+      }
+    }
+  });
+
+  teamMembers.addEventListener("click", (event) => {
+    const memberNode = event.target.closest("[data-member-id]");
+    if (!memberNode || !currentTeamPayload) {
+      return;
+    }
+    const member = (currentTeamPayload.members ?? []).find(
+      (row) => String(row.member_id) === String(memberNode.dataset.memberId)
+    );
+    if (!member) {
+      return;
+    }
+    const build = member.build ?? {};
+    const pokemon = member.pokemon ?? {};
+    const buildKey = buildSelectKey("team", pokemon, build, 0, member.member_id);
+    const moveButton = event.target.closest("[data-team-move]");
+    if (moveButton) {
+      const moveIndex = Number(moveButton.dataset.moveIndex ?? "-1");
+      const move = build.moves?.[moveIndex];
+      if (move) {
+        selectAttacker(
+          selectionFromBuild({ key: buildKey, source: "team", pokemon, build }),
+          move,
+          String(moveButton.dataset.selectKey ?? "")
+        );
+      }
+      return;
+    }
+    const buildButton = event.target.closest("[data-team-build]");
+    if (buildButton) {
+      selectDefender(
+        selectionFromBuild({
+          key: String(buildButton.dataset.selectKey ?? ""),
+          source: "team",
+          pokemon,
+          build,
+        })
+      );
     }
   });
 
@@ -850,12 +1233,53 @@
     persistBoard();
     cardMap.forEach((card) => card.remove());
     cardMap.clear();
+    boardPayloads.clear();
+    selectedDefender = selectedDefender?.source === "board" ? null : selectedDefender;
+    if (selectedAttacker?.source === "board") {
+      selectedAttacker = null;
+      selectedMove = null;
+    }
+    updateSelectionText();
+    updateDamage();
     setBoardCount();
     closeSuggestions();
+    updateSelectionMarkers();
   });
 
-  renderPresetOptions();
+  document.querySelectorAll("[data-rank-step]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const nextValue = Math.max(-6, Math.min(6, (Number(attackRankInput.value) || 0) + Number(button.dataset.rankStep || 0)));
+      attackRankInput.value = String(nextValue);
+      updateDamage();
+    });
+  });
+
+  attackRankInput.addEventListener("input", updateDamage);
+  defenderHpInput.addEventListener("input", updateDamage);
+
+  modifierButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const key = String(button.dataset.modifier ?? "");
+      if (activeModifiers.has(key)) {
+        activeModifiers.delete(key);
+        button.setAttribute("aria-pressed", "false");
+      } else {
+        activeModifiers.add(key);
+        button.setAttribute("aria-pressed", "true");
+      }
+      button.classList.toggle("is-active", activeModifiers.has(key));
+      updateDamage();
+    });
+  });
+
+  const initialTeamSlug = window.localStorage.getItem(teamStorageKey);
+  if (initialTeamSlug && teamSelect.querySelector(`option[value="${CSS.escape(initialTeamSlug)}"]`)) {
+    teamSelect.value = initialTeamSlug;
+    void loadTeam(initialTeamSlug);
+  }
   renderBoard();
+  updateSelectionText();
+  updateDamage();
 })();
 </script>
 {% endblock %}
