@@ -879,11 +879,86 @@ def _resolve_pokemon_form_id(conn, identifier: str) -> int | None:
     return find_pokemon_form_id(conn, identifier)
 
 
+def team_member_name_candidates(raw_name: Any) -> list[str]:
+    text = str(raw_name or "").strip()
+    if not text:
+        return []
+    candidates = [text]
+    candidates.extend(match.group(1).strip() for match in re.finditer(r"[（(]([^（）()]+)[）)]", text))
+    without_parentheses = re.sub(r"[（(][^（）()]+[）)]", "", text).strip()
+    if without_parentheses:
+        candidates.append(without_parentheses)
+
+    unique: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        if candidate and candidate not in seen:
+            seen.add(candidate)
+            unique.append(candidate)
+    return unique
+
+
+def resolve_team_member_pokemon_form_id(conn: Any, pokemon_form_id: Any, raw_name: Any) -> int | None:
+    if pokemon_form_id is not None:
+        return int(pokemon_form_id)
+    for candidate in team_member_name_candidates(raw_name):
+        resolved_id = find_pokemon_form_id(conn, candidate)
+        if resolved_id is not None:
+            return int(resolved_id)
+    return None
+
+
+def team_member_pokemon_row(conn: Any, pokemon_form_id: int) -> dict[str, Any] | None:
+    return _row_or_none(
+        conn.execute(
+            """
+            SELECT pf.id AS pokemon_form_id,
+                   pf.name_ja AS pokemon_name_ja,
+                   pf.name_en AS pokemon_name_en,
+                   pf.national_dex_no,
+                   pf.type1,
+                   pf.type2,
+                   t1.name_ja AS type1_ja,
+                   t2.name_ja AS type2_ja
+            FROM pokemon_forms pf
+            LEFT JOIN types t1 ON t1.slug = pf.type1
+            LEFT JOIN types t2 ON t2.slug = pf.type2
+            WHERE pf.id = ?
+            """,
+            (pokemon_form_id,),
+        ).fetchone()
+    )
+
+
 def type_icon_path(type_slug: Any) -> str | None:
     slug = str(type_slug or "").strip()
     if slug in TYPE_ICON_SLUGS:
         return f"/static/type-icons/{slug}.png"
     return None
+
+
+def battle_weakness_groups(conn: Any, pokemon_form_id: Any) -> list[dict[str, Any]]:
+    if pokemon_form_id is None:
+        return []
+    matchups = fetchall_dicts(
+        conn,
+        """
+        SELECT pwp.attacking_type,
+               t.name_ja AS attacking_type_ja,
+               pwp.multiplier
+        FROM pokemon_weakness_profile pwp
+        JOIN types t ON t.slug = pwp.attacking_type
+        WHERE pwp.pokemon_form_id = ?
+          AND pwp.multiplier <> 1
+        ORDER BY pwp.multiplier DESC, pwp.attacking_type ASC
+        """,
+        (int(pokemon_form_id),),
+    )
+    weakness_groups = group_type_rows(matchups)
+    for group in weakness_groups:
+        for row in group["rows"]:
+            row["icon_path"] = type_icon_path(row["attacking_type"])
+    return weakness_groups
 
 
 def move_category_icon_path(category: Any) -> str:
@@ -1460,24 +1535,7 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
             "spe": pokemon["base_spe"],
         }
 
-        matchups = fetchall_dicts(
-            conn,
-            """
-            SELECT pwp.attacking_type,
-                   t.name_ja AS attacking_type_ja,
-                   pwp.multiplier
-            FROM pokemon_weakness_profile pwp
-            JOIN types t ON t.slug = pwp.attacking_type
-            WHERE pwp.pokemon_form_id = ?
-              AND pwp.multiplier <> 1
-            ORDER BY pwp.multiplier DESC, pwp.attacking_type ASC
-            """,
-            (pokemon_form_id,),
-        )
-        weakness_groups = group_type_rows(matchups)
-        for group in weakness_groups:
-            for row in group["rows"]:
-                row["icon_path"] = type_icon_path(row["attacking_type"])
+        weakness_groups = battle_weakness_groups(conn, pokemon_form_id)
 
         abilities = fetchall_dicts(
             conn,
@@ -2096,8 +2154,18 @@ def get_battle_team_payload(team_slug: str) -> dict[str, Any]:
 
         members: list[dict[str, Any]] = []
         for row in member_rows:
-            pokemon_form_id = row.get("pokemon_form_id")
-            type_slugs = [slug for slug in (row.get("type1"), row.get("type2")) if slug]
+            row_data = dict(row)
+            pokemon_form_id = resolve_team_member_pokemon_form_id(
+                conn,
+                row_data.get("pokemon_form_id"),
+                row_data.get("pokemon_name_raw"),
+            )
+            if pokemon_form_id is not None and not row_data.get("type1"):
+                resolved_pokemon = team_member_pokemon_row(conn, pokemon_form_id)
+                if resolved_pokemon:
+                    row_data.update(resolved_pokemon)
+
+            type_slugs = [slug for slug in (row_data.get("type1"), row_data.get("type2")) if slug]
             moves = [
                 {
                     **move_payload(move_row),
@@ -2105,59 +2173,60 @@ def get_battle_team_payload(team_slug: str) -> dict[str, Any]:
                     "raw_name": display_name(move_row.get("move_name_raw")),
                     "display_order": move_row.get("display_order"),
                 }
-                for move_row in move_rows_by_member.get(int(row["id"]), [])
+                for move_row in move_rows_by_member.get(int(row_data["id"]), [])
             ]
-            stat_points_text = display_name(row.get("display_stats_text"))
-            member_name = display_name(row.get("pokemon_name_raw"))
-            display_name_ja = display_name(row.get("pokemon_name_ja") or row.get("pokemon_name_raw"))
+            stat_points_text = display_name(row_data.get("display_stats_text"))
+            member_name = display_name(row_data.get("pokemon_name_raw"))
+            display_name_ja = display_name(row_data.get("pokemon_name_ja") or row_data.get("pokemon_name_raw"))
             members.append(
                 {
-                    "member_id": int(row["id"]),
-                    "slot_no": int(row["slot_no"]),
+                    "member_id": int(row_data["id"]),
+                    "slot_no": int(row_data["slot_no"]),
+                    "weakness_groups": battle_weakness_groups(conn, pokemon_form_id),
                     "pokemon": {
                         "id": int(pokemon_form_id) if pokemon_form_id is not None else None,
                         "name_ja": display_name_ja,
                         "display_name_ja": member_name or display_name_ja,
-                        "name_en": row.get("pokemon_name_en"),
-                        "national_dex_no": row.get("national_dex_no"),
+                        "name_en": row_data.get("pokemon_name_en"),
+                        "national_dex_no": row_data.get("national_dex_no"),
                         "types": [
                             {
-                                "slug": row["type1"],
-                                "label": row["type1_ja"],
-                                "icon_path": type_icon_path(row["type1"]),
+                                "slug": row_data.get("type1"),
+                                "label": row_data.get("type1_ja"),
+                                "icon_path": type_icon_path(row_data.get("type1")),
                             },
                             *(
                                 [
                                     {
-                                        "slug": row["type2"],
-                                        "label": row["type2_ja"],
-                                        "icon_path": type_icon_path(row["type2"]),
+                                        "slug": row_data.get("type2"),
+                                        "label": row_data.get("type2_ja"),
+                                        "icon_path": type_icon_path(row_data.get("type2")),
                                     }
                                 ]
-                                if row.get("type2")
+                                if row_data.get("type2")
                                 else []
                             ),
                         ],
                     },
                     "build": {
-                        "build_id": f"team-member-{row['id']}",
+                        "build_id": f"team-member-{row_data['id']}",
                         "title": "育成論1",
                         "source_kind": "team",
                         "source_label": "自分の構築",
-                        "held_item_text": display_name(row.get("held_item_text")),
-                        "ability_text": display_name(row.get("ability_text")),
-                        "ability_description": lookup_ability_description(conn, row.get("ability_text")),
-                        "nature_text": display_name(row.get("nature_text")),
-                        "base_stats_text": display_name(row.get("base_stats_text")),
+                        "held_item_text": display_name(row_data.get("held_item_text")),
+                        "ability_text": display_name(row_data.get("ability_text")),
+                        "ability_description": lookup_ability_description(conn, row_data.get("ability_text")),
+                        "nature_text": display_name(row_data.get("nature_text")),
+                        "base_stats_text": display_name(row_data.get("base_stats_text")),
                         "stat_points_text": stat_points_text,
-                        "right_value_text": display_name(row.get("right_value_text")),
+                        "right_value_text": display_name(row_data.get("right_value_text")),
                         "stats": parse_stats_text(stat_points_text),
                         "moves": annotate_battle_moves(
                             moves,
                             build_stats_text=stat_points_text,
                             attacker_types=set(str(slug) for slug in type_slugs),
                         ),
-                        "note": display_name(row.get("notes_text")),
+                        "note": display_name(row_data.get("notes_text")),
                     },
                 }
             )

@@ -726,8 +726,7 @@
         <div class="battle-team-member__side">
           <h3>${escapeHtml(pokemon.display_name_ja ?? pokemon.name_ja ?? "-")}</h3>
           <div class="battle-sheet__types">${typeIcons || '<span class="battle-sheet__type-fallback">-</span>'}</div>
-          ${build.base_stats_text ? `<p class="battle-team-member__small">種族値 ${escapeHtml(build.base_stats_text)}</p>` : ""}
-          ${build.right_value_text ? `<p class="battle-team-member__small">SP ${escapeHtml(build.right_value_text)}</p>` : ""}
+          ${renderWeaknessGroups(member.weakness_groups ?? [])}
         </div>
         <div class="battle-team-member__main">
           <button type="button" class="battle-build__select" data-team-build data-select-key="${escapeHtml(key)}">
