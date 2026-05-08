@@ -235,6 +235,16 @@ def enrich_document_row(row: dict[str, Any], assets: list[dict[str, Any]]) -> di
     return row
 
 
+def member_field_value(fields: dict[str, str], label: str) -> str | None:
+    value = fields.get(label)
+    if value is not None:
+        return value
+    for field_label, field_value in fields.items():
+        if field_label.startswith(f"{label}（") or field_label.startswith(f"{label}("):
+            return field_value
+    return None
+
+
 def parse_member_block(title: str, body: str, notes_text: str) -> dict[str, Any]:
     match = TEAM_MEMBER_HEADING_RE.match(title)
     if match is None:
@@ -268,8 +278,8 @@ def parse_member_block(title: str, body: str, notes_text: str) -> dict[str, Any]
         "held_item_text": fields.get("持ち物"),
         "nature_text": fields.get("性格"),
         "ability_text": fields.get("特性"),
-        "base_stats_text": fields.get("種族値"),
-        "display_stats_text": fields.get("表示ステータス"),
+        "base_stats_text": member_field_value(fields, "種族値"),
+        "display_stats_text": member_field_value(fields, "表示ステータス"),
         "right_value_text": fields.get("右端表示値"),
         "notes_text": notes_text.strip(),
         "moves": moves,

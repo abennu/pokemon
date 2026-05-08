@@ -51,6 +51,13 @@
 
 ## セットアップ
 
+DB ファイルは Git LFS で同梱しています。別 PC で clone する場合、先に Git LFS を有効化してください。
+
+```bash
+git lfs install
+git lfs pull
+```
+
 ```bash
 cd pokemon_champions_local_app
 python3.11 -m venv .venv
@@ -64,6 +71,8 @@ pip install -r requirements.txt
 ---
 
 ## DB 初期化
+
+通常は同梱済みの `data/pokemon_champions.db` をそのまま使えます。作り直す場合だけ実行してください。
 
 ```bash
 python scripts/init_db.py --db data/pokemon_champions.db --reset

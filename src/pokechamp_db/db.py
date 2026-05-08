@@ -5,7 +5,13 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from .slug import build_form_aliases, kana_text_variants, normalize_text, normalize_text_variants
+from .slug import (
+    build_form_aliases,
+    kana_text_variants,
+    normalize_text,
+    normalize_text_variants,
+    romaji_text_variants,
+)
 
 TYPE_NAMES = [
     ("normal", "ノーマル", "Normal"),
@@ -383,6 +389,14 @@ def _matches_any_prefix(value: str, prefixes: list[str]) -> bool:
     return any(value.startswith(prefix) for prefix in prefixes)
 
 
+def _contains_any_exact(values: list[str], candidates: set[str]) -> bool:
+    return any(value in candidates for value in values)
+
+
+def _matches_any_variant_prefix(values: list[str], prefixes: list[str]) -> bool:
+    return any(_matches_any_prefix(value, prefixes) for value in values)
+
+
 def find_pokemon_form_id(conn: sqlite3.Connection, query: str) -> int | None:
     q = (query or "").strip()
     if not q:
@@ -590,6 +604,7 @@ def list_pokemon_name_prefix_results(conn: sqlite3.Connection, query: str, limit
     for row in rows:
         row_dict = dict(row)
         name_ja_normalized = normalize_text(str(row_dict["name_ja"] or ""))
+        name_ja_romaji_variants = romaji_text_variants(str(row_dict["name_ja"] or ""))
         name_en_normalized = normalize_text(str(row_dict["name_en"] or ""))
         alias_rows = aliases_by_form.get(int(row_dict["id"]), [])
 
@@ -602,18 +617,29 @@ def list_pokemon_name_prefix_results(conn: sqlite3.Connection, query: str, limit
                 score = 0
                 matched_alias = alias_text
                 break
-            if score is None and _matches_any_prefix(alias_normalized, normalized_variants):
+            alias_romaji_variants = romaji_text_variants(alias_text)
+            if _contains_any_exact(alias_romaji_variants, normalized_variant_set) and (score is None or score > 1):
+                score = 1
+                matched_alias = alias_text
+            if _matches_any_prefix(alias_normalized, normalized_variants) and (score is None or score > 2):
                 score = 2
+                matched_alias = alias_text
+            if _matches_any_variant_prefix(alias_romaji_variants, normalized_variants) and (score is None or score > 3):
+                score = 3
                 matched_alias = alias_text
 
         if name_ja_normalized in normalized_variant_set and (score is None or score > 1):
             score = 1
-        elif _matches_any_prefix(name_ja_normalized, normalized_variants) and (score is None or score > 3):
-            score = 3
-        elif name_en_normalized in normalized_variant_set and (score is None or score > 4):
+        elif _contains_any_exact(name_ja_romaji_variants, normalized_variant_set) and (score is None or score > 2):
+            score = 2
+        elif _matches_any_prefix(name_ja_normalized, normalized_variants) and (score is None or score > 4):
             score = 4
-        elif _matches_any_prefix(name_en_normalized, normalized_variants) and (score is None or score > 5):
+        elif _matches_any_variant_prefix(name_ja_romaji_variants, normalized_variants) and (score is None or score > 5):
             score = 5
+        elif name_en_normalized in normalized_variant_set and (score is None or score > 6):
+            score = 6
+        elif _matches_any_prefix(name_en_normalized, normalized_variants) and (score is None or score > 7):
+            score = 7
 
         if score is None:
             continue

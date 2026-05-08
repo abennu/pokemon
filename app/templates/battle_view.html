@@ -40,6 +40,13 @@
           <input class="battle-input battle-input--rank" type="number" min="-6" max="6" value="0" aria-label="攻撃ランク" data-attack-rank>
           <button type="button" class="battle-step-button" data-rank-step="1">+</button>
         </div>
+        <div class="battle-rank-row" data-stored-power-rank-row hidden>
+          <span class="battle-rank-row__move">アシスト</span>
+          <span class="battle-rank-row__label">上昇合計</span>
+          <button type="button" class="battle-step-button" data-stored-power-rank-step="-1">-</button>
+          <input class="battle-input battle-input--rank" type="number" min="0" max="42" value="0" aria-label="アシストパワー能力上昇ランク合計" data-stored-power-rank-total>
+          <button type="button" class="battle-step-button" data-stored-power-rank-step="1">+</button>
+        </div>
         <div class="battle-modifier-group" aria-label="状態">
           <button type="button" class="battle-modifier" data-modifier="burn" aria-pressed="false">やけど</button>
           <button type="button" class="battle-modifier" data-modifier="helping-hand" aria-pressed="false">てだすけ</button>
@@ -128,6 +135,8 @@
   const attackerSummary = document.querySelector("[data-attacker-summary]");
   const defenderHpInput = document.querySelector("[data-defender-hp]");
   const attackRankInput = document.querySelector("[data-attack-rank]");
+  const storedPowerRankRow = document.querySelector("[data-stored-power-rank-row]");
+  const storedPowerRankInput = document.querySelector("[data-stored-power-rank-total]");
   const damageResult = document.querySelector("[data-damage-result]");
   const modifierButtons = Array.from(document.querySelectorAll("[data-modifier]"));
   if (
@@ -146,6 +155,8 @@
     !attackerSummary ||
     !defenderHpInput ||
     !attackRankInput ||
+    !storedPowerRankRow ||
+    !storedPowerRankInput ||
     !damageResult
   ) {
     return;
@@ -278,7 +289,10 @@
 
   const buildStats = (build) => {
     if (build?.stats && typeof build.stats === "object") {
-      return { ...build.stats };
+      const stats = { ...build.stats };
+      if (Object.keys(stats).length) {
+        return stats;
+      }
     }
     return parseStatsText(build?.stat_points_text || build?.stats_text || build?.display_stats_text);
   };
@@ -796,6 +810,30 @@
     return rank >= 0 ? (2 + rank) / 2 : 2 / (2 - rank);
   };
 
+  const isStoredPowerMove = (move) => {
+    const names = [
+      move?.name,
+      move?.name_ja,
+      move?.name_en,
+      move?.move_name_raw,
+    ].map((value) => String(value ?? "").trim().toLowerCase());
+    return move?.power_formula === "stored_power" || names.includes("stored power") || names.includes("アシストパワー");
+  };
+
+  const clampStoredPowerRankTotal = (value) =>
+    Math.max(0, Math.min(42, Math.trunc(Number(value) || 0)));
+
+  const effectiveMovePower = (move, basePower) => {
+    if (!isStoredPowerMove(move)) {
+      return basePower;
+    }
+    const stageTotal = clampStoredPowerRankTotal(storedPowerRankInput.value);
+    if (String(storedPowerRankInput.value) !== String(stageTotal)) {
+      storedPowerRankInput.value = String(stageTotal);
+    }
+    return 20 + 20 * stageTotal;
+  };
+
   const typeEffectiveness = (moveType, defenderTypes) => {
     const chart = TYPE_CHART[String(moveType ?? "").trim()] ?? {};
     return defenderTypes.reduce((value, type) => value * (chart[type] ?? 1), 1);
@@ -849,6 +887,7 @@
 
   function updateDamage() {
     const move = selectedMove?.move;
+    storedPowerRankRow.hidden = !isStoredPowerMove(move);
     if (!selectedAttacker || !selectedDefender || !move) {
       damageResult.textContent = "攻めの技と守りポケモンを選択してください。";
       return;
@@ -882,7 +921,8 @@
       attackRankInput.value = String(attackRank);
     }
     const attack = Math.max(1, Math.floor(attackBase * rankMultiplier(attackRank)));
-    const baseDamage = Math.floor(Math.floor((22 * power * attack) / defenseBase) / 50) + 2;
+    const effectivePower = effectiveMovePower(move, power);
+    const baseDamage = Math.floor(Math.floor((22 * effectivePower * attack) / defenseBase) / 50) + 2;
     const stab = selectedAttacker.types.includes(String(move.move_type ?? "")) ? 1.5 : 1;
     const type = typeEffectiveness(move.move_type, selectedDefender.types);
     const modifier = modifierMultiplier(move);
@@ -897,7 +937,7 @@
     damageResult.innerHTML = `
       <span class="battle-damage-result__main">${escapeHtml(move.name)}: ${minDamage}-${maxDamage}</span>
       <span>${minPct}-${maxPct}% / ${koText(minDamage, maxDamage, defenderHp)}</span>
-      <span>相性 ${formatMultiplierLabel(type)} / 補正 x${modifier.toFixed(2).replace(/\.00$/, "")}</span>
+      <span>威力 ${effectivePower} / 相性 ${formatMultiplierLabel(type)} / 補正 x${modifier.toFixed(2).replace(/\.00$/, "")}</span>
     `;
   }
 
@@ -1253,7 +1293,16 @@
     });
   });
 
+  document.querySelectorAll("[data-stored-power-rank-step]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const nextValue = clampStoredPowerRankTotal((Number(storedPowerRankInput.value) || 0) + Number(button.dataset.storedPowerRankStep || 0));
+      storedPowerRankInput.value = String(nextValue);
+      updateDamage();
+    });
+  });
+
   attackRankInput.addEventListener("input", updateDamage);
+  storedPowerRankInput.addEventListener("input", updateDamage);
   defenderHpInput.addEventListener("input", updateDamage);
 
   modifierButtons.forEach((button) => {

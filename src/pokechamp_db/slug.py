@@ -142,6 +142,176 @@ FORM_ALIAS_TEMPLATES_EN = {
     "female": "{name} Female",
 }
 
+ROMAJI_BASE = {
+    "ア": "a",
+    "イ": "i",
+    "ウ": "u",
+    "エ": "e",
+    "オ": "o",
+    "カ": "ka",
+    "キ": "ki",
+    "ク": "ku",
+    "ケ": "ke",
+    "コ": "ko",
+    "ガ": "ga",
+    "ギ": "gi",
+    "グ": "gu",
+    "ゲ": "ge",
+    "ゴ": "go",
+    "サ": "sa",
+    "シ": "shi",
+    "ス": "su",
+    "セ": "se",
+    "ソ": "so",
+    "ザ": "za",
+    "ジ": "ji",
+    "ズ": "zu",
+    "ゼ": "ze",
+    "ゾ": "zo",
+    "タ": "ta",
+    "チ": "chi",
+    "ツ": "tsu",
+    "テ": "te",
+    "ト": "to",
+    "ダ": "da",
+    "ヂ": "ji",
+    "ヅ": "zu",
+    "デ": "de",
+    "ド": "do",
+    "ナ": "na",
+    "ニ": "ni",
+    "ヌ": "nu",
+    "ネ": "ne",
+    "ノ": "no",
+    "ハ": "ha",
+    "ヒ": "hi",
+    "フ": "fu",
+    "ヘ": "he",
+    "ホ": "ho",
+    "バ": "ba",
+    "ビ": "bi",
+    "ブ": "bu",
+    "ベ": "be",
+    "ボ": "bo",
+    "パ": "pa",
+    "ピ": "pi",
+    "プ": "pu",
+    "ペ": "pe",
+    "ポ": "po",
+    "マ": "ma",
+    "ミ": "mi",
+    "ム": "mu",
+    "メ": "me",
+    "モ": "mo",
+    "ヤ": "ya",
+    "ユ": "yu",
+    "ヨ": "yo",
+    "ラ": "ra",
+    "リ": "ri",
+    "ル": "ru",
+    "レ": "re",
+    "ロ": "ro",
+    "ワ": "wa",
+    "ヰ": "wi",
+    "ヱ": "we",
+    "ヲ": "wo",
+    "ン": "n",
+    "ヴ": "vu",
+    "ァ": "a",
+    "ィ": "i",
+    "ゥ": "u",
+    "ェ": "e",
+    "ォ": "o",
+    "ャ": "ya",
+    "ュ": "yu",
+    "ョ": "yo",
+    "ヮ": "wa",
+}
+
+ROMAJI_DIGRAPHS = {
+    "イェ": "ye",
+    "ウァ": "wa",
+    "ウィ": "wi",
+    "ウェ": "we",
+    "ウォ": "wo",
+    "ヴァ": "va",
+    "ヴィ": "vi",
+    "ヴェ": "ve",
+    "ヴォ": "vo",
+    "ヴュ": "vyu",
+    "キァ": "kya",
+    "キィ": "kyi",
+    "キュ": "kyu",
+    "キェ": "kye",
+    "キョ": "kyo",
+    "キャ": "kya",
+    "ギァ": "gya",
+    "ギィ": "gyi",
+    "ギュ": "gyu",
+    "ギェ": "gye",
+    "ギョ": "gyo",
+    "ギャ": "gya",
+    "シァ": "sha",
+    "シィ": "syi",
+    "シュ": "shu",
+    "シェ": "she",
+    "ショ": "sho",
+    "シャ": "sha",
+    "ジァ": "ja",
+    "ジィ": "jyi",
+    "ジュ": "ju",
+    "ジェ": "je",
+    "ジョ": "jo",
+    "ジャ": "ja",
+    "チァ": "cha",
+    "チィ": "tyi",
+    "チュ": "chu",
+    "チェ": "che",
+    "チョ": "cho",
+    "チャ": "cha",
+    "ツァ": "tsa",
+    "ツィ": "tsi",
+    "ツェ": "tse",
+    "ツォ": "tso",
+    "ティ": "ti",
+    "テュ": "tyu",
+    "ディ": "di",
+    "デュ": "dyu",
+    "トゥ": "tu",
+    "ドゥ": "du",
+    "ニャ": "nya",
+    "ニュ": "nyu",
+    "ニェ": "nye",
+    "ニョ": "nyo",
+    "ヒャ": "hya",
+    "ヒュ": "hyu",
+    "ヒェ": "hye",
+    "ヒョ": "hyo",
+    "ビャ": "bya",
+    "ビュ": "byu",
+    "ビェ": "bye",
+    "ビョ": "byo",
+    "ピャ": "pya",
+    "ピュ": "pyu",
+    "ピェ": "pye",
+    "ピョ": "pyo",
+    "ファ": "fa",
+    "フィ": "fi",
+    "フュ": "fyu",
+    "フェ": "fe",
+    "フォ": "fo",
+    "ミャ": "mya",
+    "ミュ": "myu",
+    "ミェ": "mye",
+    "ミョ": "myo",
+    "リャ": "rya",
+    "リュ": "ryu",
+    "リェ": "rye",
+    "リョ": "ryo",
+}
+
+ROMAJI_VOWELS = frozenset("aeiou")
+
 
 def normalize_text(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).strip().lower()
@@ -179,6 +349,97 @@ def kana_text_variants(text: str) -> list[str]:
 
 def normalize_text_variants(text: str) -> list[str]:
     variants = [normalize_text(variant) for variant in kana_text_variants(text)]
+    unique: list[str] = []
+    seen: set[str] = set()
+    for variant in variants:
+        if not variant or variant in seen:
+            continue
+        seen.add(variant)
+        unique.append(variant)
+    return unique
+
+
+def _last_romaji_vowel(text: str) -> str:
+    for ch in reversed(text):
+        if ch in ROMAJI_VOWELS:
+            return ch
+    return ""
+
+
+def _sokuon_prefix(next_romaji: str) -> str:
+    if not next_romaji:
+        return ""
+    if next_romaji.startswith(("ch", "ts")):
+        return "t"
+    first = next_romaji[0]
+    return first if first not in ROMAJI_VOWELS and first != "n" else ""
+
+
+def _romaji_for_next_kana(text: str, index: int) -> tuple[str, int]:
+    pair = text[index : index + 2]
+    if pair in ROMAJI_DIGRAPHS:
+        return ROMAJI_DIGRAPHS[pair], 2
+    char = text[index]
+    return ROMAJI_BASE.get(char, char), 1
+
+
+def kana_to_romaji(text: str, *, keep_long_vowels: bool = True) -> str:
+    text = hiragana_to_katakana(text or "")
+    output: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "ー":
+            if keep_long_vowels:
+                output.append(_last_romaji_vowel("".join(output)))
+            index += 1
+            continue
+        if char == "ッ":
+            next_romaji, _ = _romaji_for_next_kana(text, index + 1) if index + 1 < len(text) else ("", 1)
+            output.append(_sokuon_prefix(next_romaji))
+            index += 1
+            continue
+
+        romaji, consumed = _romaji_for_next_kana(text, index)
+        output.append(romaji)
+        index += consumed
+
+    return normalize_text("".join(output))
+
+
+def _kana_to_romaji_long_vowel_variants(text: str) -> list[str]:
+    text = hiragana_to_katakana(text or "")
+    states = [""]
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "ー":
+            next_states: list[str] = []
+            for state in states:
+                next_states.append(state)
+                vowel = _last_romaji_vowel(state)
+                if vowel:
+                    next_states.append(f"{state}{vowel}")
+            states = next_states
+            index += 1
+            continue
+        if char == "ッ":
+            next_romaji, _ = _romaji_for_next_kana(text, index + 1) if index + 1 < len(text) else ("", 1)
+            romaji = _sokuon_prefix(next_romaji)
+            consumed = 1
+        else:
+            romaji, consumed = _romaji_for_next_kana(text, index)
+        states = [f"{state}{romaji}" for state in states]
+        index += consumed
+    return [normalize_text(state) for state in states]
+
+
+def romaji_text_variants(text: str) -> list[str]:
+    variants = [
+        kana_to_romaji(text, keep_long_vowels=True),
+        kana_to_romaji(text, keep_long_vowels=False),
+        *_kana_to_romaji_long_vowel_variants(text),
+    ]
     unique: list[str] = []
     seen: set[str] = set()
     for variant in variants:

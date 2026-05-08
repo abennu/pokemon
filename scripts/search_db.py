@@ -119,7 +119,7 @@ def main() -> int:
         FROM guide_articles ga
         JOIN sources s ON s.id = ga.source_id
         LEFT JOIN guide_builds gb ON gb.guide_article_id = ga.id
-        WHERE COALESCE(ga.pokemon_form_id, gb.pokemon_form_id) = ?
+        WHERE COALESCE(gb.pokemon_form_id, ga.pokemon_form_id) = ?
         GROUP BY ga.id, s.code, ga.article_title, ga.source_url, ga.updated_at
         ORDER BY CASE s.code
                    WHEN 'gamewith' THEN 1
@@ -161,10 +161,11 @@ def main() -> int:
                 SELECT id, build_name, held_item_text, nature_text, ev_spread_text, ability_text
                 FROM guide_builds
                 WHERE guide_article_id = ?
+                  AND pokemon_form_id = ?
                 ORDER BY display_order ASC, id ASC
                 LIMIT 3
                 ''',
-                (row["id"],),
+                (row["id"], pokemon_form_id),
             ).fetchall()
             for build in builds:
                 parts = [build["build_name"]]

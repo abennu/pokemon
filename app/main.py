@@ -62,6 +62,7 @@ INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 POKEAPI_BASE = "https://pokeapi.co/api/v2"
 ITEM_DETAIL_TTL_MINUTES = 60 * 24 * 7
 NEUTRAL_DEFENSE_BENCHMARK = 120
+STORED_POWER_MAX_POSITIVE_STAGE_TOTAL = 42
 
 app = FastAPI(title=APP_TITLE)
 app.mount("/static", StaticFiles(directory=str(PROJECT_ROOT / "app" / "static")), name="static")
@@ -212,6 +213,7 @@ STAT_ALIASES = {
     "hp": "hp",
     "h": "hp",
     "こうげき": "atk",
+    "攻撃": "atk",
     "attack": "atk",
     "atk": "atk",
     "a": "atk",
@@ -970,15 +972,55 @@ def move_category_icon_path(category: Any) -> str:
     return f"/static/move-category-icons/{slug}.jpg"
 
 
+def is_stored_power_move(move: dict[str, Any]) -> bool:
+    if move.get("power_formula") == "stored_power":
+        return True
+    names = {
+        str(move.get("name") or "").strip().lower(),
+        str(move.get("name_ja") or "").strip().lower(),
+        str(move.get("name_en") or "").strip().lower(),
+        str(move.get("move_name_raw") or "").strip().lower(),
+    }
+    return "stored power" in names or "アシストパワー" in names
+
+
+def clamp_stored_power_stage_total(value: Any) -> int:
+    try:
+        stage_total = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(STORED_POWER_MAX_POSITIVE_STAGE_TOTAL, stage_total))
+
+
+def effective_move_power(move: dict[str, Any], *, positive_stage_total: Any = 0) -> int | None:
+    power = move.get("power")
+    try:
+        power_value = int(power)
+    except (TypeError, ValueError):
+        return None
+    if power_value <= 0:
+        return None
+    if is_stored_power_move(move):
+        return 20 + 20 * clamp_stored_power_stage_total(positive_stage_total)
+    return power_value
+
+
 def move_payload(row: dict[str, Any]) -> dict[str, Any]:
     category = str(row.get("category") or "unknown").strip()
     if category not in MOVE_CATEGORY_LABELS:
         category = "unknown"
     move_type = str(row.get("move_type") or "").strip()
-    return {
+    move = {
         "name": display_name(row.get("name_ja") or row.get("name_en") or row.get("move_name_raw")),
+        "name_ja": row.get("name_ja"),
+        "name_en": row.get("name_en"),
+        "move_name_raw": row.get("move_name_raw"),
+    }
+    return {
+        "name": move["name"],
         "usage_pct": row.get("usage_pct"),
         "power": row.get("power"),
+        "power_formula": "stored_power" if is_stored_power_move(move) else None,
         "category": category,
         "move_type": move_type,
         "type_label": row.get("move_type_ja") or move_type,
@@ -994,16 +1036,13 @@ def estimate_move_damage(
     *,
     build_stats_text: Any,
     attacker_types: set[str],
+    positive_stage_total: Any = 0,
 ) -> int | None:
     category = str(move.get("category") or "unknown").strip()
-    power = move.get("power")
-    if category not in {"physical", "special"} or power in (None, ""):
+    if category not in {"physical", "special"}:
         return None
-    try:
-        power_value = int(power)
-    except (TypeError, ValueError):
-        return None
-    if power_value <= 0:
+    power_value = effective_move_power(move, positive_stage_total=positive_stage_total)
+    if power_value is None:
         return None
     stats = parse_stats_text(build_stats_text)
     attack_stat = stats.get("atk" if category == "physical" else "spa")
@@ -1024,6 +1063,11 @@ def annotate_battle_moves(
     annotated: list[dict[str, Any]] = []
     for move in moves:
         next_move = dict(move)
+        if is_stored_power_move(next_move):
+            next_move["damage_value"] = None
+            next_move["damage_text"] = "変動"
+            annotated.append(next_move)
+            continue
         damage_value = estimate_move_damage(next_move, build_stats_text=build_stats_text, attacker_types=attacker_types)
         next_move["damage_value"] = damage_value
         next_move["damage_text"] = f"約{damage_value}" if damage_value is not None else ""
@@ -1927,9 +1971,9 @@ def get_battle_pokemon_payload(identifier: str) -> dict[str, Any]:
                     }
                 )
 
-        builds = guide_builds[:3]
-        if len(builds) < 3:
-            builds.extend(meta_builds[: 3 - len(builds)])
+        builds = guide_builds[:4]
+        if len(builds) < 4:
+            builds.extend(meta_builds[: 4 - len(builds)])
 
         return {
             "pokemon": {
